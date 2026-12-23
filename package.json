@@ -10,8 +10,8 @@
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc -p tsconfig.typecheck.json",
-    "test": "pnpm run build && node --test tests/initialization.test.mjs",
-    "dev": "pnpm run build && node apps/template-agent/dist/index.js"
+    "test": "pnpm run build && node --test tests/*.test.mjs",
+    "dev": "pnpm run build && node apps/template-agent/dist/index.js --demo"
   },
   "devDependencies": {
     "@types/node": "22.19.19",

@@ -1,6 +1,8 @@
 import process from "node:process";
 import type { InitializationReport, PiDependencyStatus } from "@edagent/contracts";
 
+export { createAgentRuntime } from "./runtime.js";
+
 export function initialize(
   project: string,
   checkPiDependencies: () => PiDependencyStatus,

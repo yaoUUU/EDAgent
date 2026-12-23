@@ -3,6 +3,9 @@ import agentCorePackage from "@earendil-works/pi-agent-core/package.json" with {
 import { createModels, PI_AI_VERSION } from "@earendil-works/pi-ai";
 import type { PiDependencyStatus } from "@edagent/contracts";
 
+export { createPiAdapter, type PiModelProvider } from "./adapter.js";
+export { createMockModelProvider, type MockModelStep } from "./mock-model.js";
+
 export function checkPiDependencies(): PiDependencyStatus {
   if (typeof Agent !== "function" || typeof createModels !== "function") {
     throw new Error("The installed Pi packages did not expose Agent and createModels.");

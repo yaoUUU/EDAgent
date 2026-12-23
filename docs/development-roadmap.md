@@ -4,14 +4,19 @@
 
 建立 pnpm 工作区、严格 TypeScript 与 ESM 构建、Pi 官方依赖适配、共享启动报告和测试。验收入口为 `pnpm install`、`pnpm build`、`pnpm typecheck`、`pnpm test` 和 `pnpm dev`。
 
-## P0.2 建议范围
+## P0.2 Pi Agent Core 运行时
 
-先验证一个可离线复现的 Template Agent 调用链。
+建立 Template Agent → Harness Runtime → Pi Adapter → Pi Agent Core → Mock Model Provider 的调用链。
 
-1. 为一次运行定义最小的输入、结果与失败契约，并约定每次运行的产物目录。
-2. 在 Pi 适配层用公开 API 建立最小 Agent 会话。使用可控的测试模型响应触发一个本地确定性工具，由工具实际执行操作并返回结果。
-3. 验证成功、工具失败和取消的行为，检查退出状态、返回值和实际产物。根据首次运行验证再确定 Harness 扩展点。
-4. 只读审查 EDAgent-Lab `exp-002.4` 的工具和回归样本，选出首个适合迁移的 Python 3.12 工具，梳理输入、依赖和验收样本。
+1. 定义独立于 Pi 的输入、结果和事件契约。
+2. 用确定性 Mock 模型验证真实 Pi 循环、文本流、模型失败、取消和再次运行。
+3. 通过 `pnpm dev` 演示单次运行，使用集成测试覆盖事件顺序、单实例并发及资源清理。
+
+实现和验收方式见 [P0.2 运行时](p0.2-runtime.md)。
+
+## P0.3 真实模型接入
+
+通过 Pi Adapter 的模型注入接口配置真实 DeepSeek 模型，验证请求、流式输出、取消和模型失败。工具调用、实验样本迁移和运行产物目录属于后续工具阶段。
 
 ## 后续能力
 
