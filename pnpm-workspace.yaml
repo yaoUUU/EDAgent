@@ -1,0 +1,7 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+allowBuilds:
+  # This postinstall only checks dependent version ranges and emits warnings.
+  protobufjs: false

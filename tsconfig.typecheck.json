@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "paths": {
+      "@edagent/contracts": ["./packages/contracts/src/index.ts"],
+      "@edagent/harness": ["./packages/harness/src/index.ts"],
+      "@edagent/pi-adapter": ["./packages/pi-adapter/src/index.ts"]
+    }
+  },
+  "include": ["apps/*/src/**/*.ts", "packages/*/src/**/*.ts"]
+}

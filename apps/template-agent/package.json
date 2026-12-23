@@ -1,0 +1,10 @@
+{
+  "name": "@edagent/template-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@edagent/harness": "workspace:*",
+    "@edagent/pi-adapter": "workspace:*"
+  }
+}
