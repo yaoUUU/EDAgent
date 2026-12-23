@@ -55,7 +55,15 @@ export function createPiAdapter({ systemPrompt }: AgentConfig, { model, streamFn
           return { status: "cancelled", error: { code: "cancelled", message: "The run was cancelled." } };
         }
         if (finalMessage?.stopReason === "stop") {
-          return { status: "completed", message: toMessage(finalMessage) };
+          const { input, cacheRead, cacheWrite, output } = finalMessage.usage;
+          return {
+            status: "completed",
+            message: toMessage(finalMessage),
+            // Pi initializes every counter to zero before the server reports usage.
+            usage: finalMessage.usage.totalTokens > 0
+              ? { inputTokens: input + cacheRead + cacheWrite, outputTokens: output }
+              : undefined,
+          };
         }
         return {
           status: "failed",

@@ -4,6 +4,7 @@ import { createModels, PI_AI_VERSION } from "@earendil-works/pi-ai";
 import type { PiDependencyStatus } from "@edagent/contracts";
 
 export { createPiAdapter, type PiModelProvider } from "./adapter.js";
+export { createDeepSeekProvider } from "./deepseek.js";
 export { createMockModelProvider, type MockModelStep } from "./mock-model.js";
 
 export function checkPiDependencies(): PiDependencyStatus {

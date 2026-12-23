@@ -11,7 +11,13 @@ EDAgent（Engineering Documents Agent）面向工程电子档案。当前里程�
 | Git | 用于版本管理 |
 | Python | 后续工具开发使用 3.12，P0.2 的命令只需 Node.js 和 pnpm |
 
-## 本地验收
+## DeepSeek 单次问答
+
+在根目录的 `.env` 中填写 `DEEPSEEK_API_KEY`，或设置同名环境变量。运行 `pnpm demo:live` 会向 DeepSeek 发送一次关于检验批质量验收记录用途的固定提问，可能产生费用。
+
+终端逐段显示 `deepseek-flash` 的回答，随后显示本次运行耗时和模型返回的输入、输出 Token 数。输入包含缓存部分，缺少用量时显示 `N/A`。按 Ctrl+C 可取消请求。缺少密钥或调用失败时命令以非零状态退出。
+
+## 离线验收
 
 在仓库根目录执行以下命令。演示和测试无需 API 密钥或模型网络请求。
 

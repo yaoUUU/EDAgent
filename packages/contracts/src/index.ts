@@ -31,7 +31,11 @@ export interface AgentError {
 }
 
 export type AgentOutcome =
-  | { readonly status: "completed"; readonly message: AgentMessage }
+  | {
+      readonly status: "completed";
+      readonly message: AgentMessage;
+      readonly usage?: { readonly inputTokens: number; readonly outputTokens: number };
+    }
   | { readonly status: "failed" | "cancelled"; readonly error: AgentError };
 
 export type AgentRunResult = AgentOutcome & { readonly runId: string };
