@@ -30,7 +30,7 @@ EDAgent（Engineering Documents Agent）是整个工程资料智能体项目的�
 - 启动入口、Agent 实例、模型配置和系统提示词。
 - 会话和上下文、专属 Skill 清单、Tool 注册清单。
 - 文件工作空间、权限配置、运行状态。
-- HTTP 服务及 Docker 部署配置。各应用可单独运行和部署，P0.3.1 尚未提供这些服务和部署文件。
+- HTTP 服务及 Docker 部署配置。各应用可单独运行和部署，P0.4 尚未提供这些服务和部署文件。
 
 表模板 Agent 的领域知识、系统提示词、Skill 和 Tool 由 `apps/template-agent` 或其领域模块组织。共享 Harness 不得包含具体表模板业务逻辑。例如，Harness 可以记录工具执行状态和传递校验结果，判断 Excel 模板的填写空间是否充足、如何修复打印布局则由表模板 Agent 及其领域 Skill 和 Tool 负责。
 
@@ -51,7 +51,11 @@ graph TD
 
 Pi 适配层使用官方 npm 包公开导出的 `Agent` 和 `createModels`，分别从 Core 的公开包元数据和 Pi AI 的 `PI_AI_VERSION` 读取版本。两包固定为 `1.11.0`。Core 声明依赖同版本 Pi AI，且两个包的 Node.js 下限均为 `22.19.0`。参阅 [Core README](https://github.com/earendil-works/pi/blob/v1.11.0/packages/agent/README.md)、[Core package.json](https://github.com/earendil-works/pi/blob/v1.11.0/packages/agent/package.json)、[Pi AI README](https://github.com/earendil-works/pi/blob/v1.11.0/packages/ai/README.md) 和 [Pi AI package.json](https://github.com/earendil-works/pi/blob/v1.11.0/packages/ai/package.json)。
 
-应用、共享包、自动化测试及其辅助代码使用严格 TypeScript 和 NodeNext ESM。工作区包公开入口指向编译产物，独立类型检查直接解析源码。`packages/contracts/` 定义公共接口和类型。`packages/harness/` 在实例内保存运行状态和订阅者，按运行标识隔离事件、管理取消和统计。`packages/pi-adapter/` 适配 Pi Agent Core、Pi AI 和模型流。每次运行只携带系统提示词和当前用户消息，每个已接受的运行只发布一个终态事件。见 [P0.2 运行时](p0.2-runtime.md) 和 [P0.3.1 模型接入](p0.3-deepseek.md)。
+应用、共享包、自动化测试及其辅助代码使用严格 TypeScript 和 NodeNext ESM。工作区包公开入口指向编译产物，独立类型检查直接解析源码。`packages/contracts/` 定义公共接口和类型。`packages/harness/` 在实例内保存运行状态和订阅者，按运行标识隔离事件、管理取消和统计。`packages/pi-adapter/` 适配 Pi Agent Core、Pi AI 和模型流。每个已接受的运行只发布一个终态事件。
+
+多轮入口由应用创建独立的 Session 和 Runtime。Session 保管成功问答及累计统计，Context 按预算选择历史中的连续完整轮次。Runtime 传递历史，Adapter 在每个新 Pi Agent 的初始状态中注入系统提示词与历史，再用 prompt 提交本轮输入。单轮入口仍可省略历史。生命周期与预算见 [P0.4 会话与 CLI](p0.4-session-cli.md)。
+
+早期设计见 [P0.2 运行时](p0.2-runtime.md) 和 [P0.3.1 模型接入](p0.3-deepseek.md)。
 
 ## 后续演进
 

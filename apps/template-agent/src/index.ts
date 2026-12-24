@@ -1,8 +1,8 @@
 import { initialize } from "@edagent/harness";
 import { checkPiDependencies } from "@edagent/pi-adapter";
-import { createTemplateAgent, type ProviderMode } from "./config.js";
+import { runCli } from "./cli.js";
+import { app, createTemplateSession, createTemplateAgent, type ProviderMode } from "./config.js";
 
-const app = { project: "EDAgent", id: "template-agent", name: "Template Agent", title: "工程表模板智能体" };
 const question = "请用一句话说明检验批质量验收记录的用途。";
 
 async function runDemo(mode?: ProviderMode) {
@@ -55,7 +55,9 @@ async function runDemo(mode?: ProviderMode) {
 try {
   const flags = process.argv.slice(2);
   const demo = flags.includes("--demo");
-  if (demo || (!flags.includes("--live") && !flags.includes("--run"))) {
+  if (flags.includes("--cli")) {
+    await runCli(createTemplateSession(flags.includes("--mock") ? "mock" : undefined));
+  } else if (demo || (!flags.includes("--live") && !flags.includes("--run"))) {
     console.log(JSON.stringify(initialize(app.project, checkPiDependencies), null, 2));
     if (demo) await runDemo("mock");
   } else {

@@ -1,0 +1,38 @@
+import { app, type createTemplateSession } from "./config.js";
+
+export type CliAgent = ReturnType<typeof createTemplateSession>;
+
+export function identity({ provider, model, session }: CliAgent) {
+  return [`${app.project} · ${app.name}`, app.title, "",
+    "Runtime: Pi Agent Core", `Provider: ${provider === "mock" ? "Mock" : "DeepSeek"}`,
+    `Model: ${model}`, `Session: ${session.snapshot().sessionId}`].join("\n");
+}
+
+export function describe(command: string, agent: CliAgent): string {
+  const { session } = agent;
+  switch (command) {
+    case "/help":
+      return "/help 帮助\n/status 会话状态\n/history 已完成的对话\n/usage 请求与用量\n/reset 取消并新建会话\n/cancel 取消当前请求\n/exit 取消并退出";
+    case "/history":
+      return session.history().map(m => `${m.role === "user" ? "你" : "EDAgent"}：${m.content}`).join("\n") || "暂无历史消息。";
+    case "/status":
+    case "/usage": {
+      const { status, usage, lastRunId, lastMetrics, lastError, messageCount, contextTurns } = session.snapshot();
+      const { tokens, coverage, requests, completed, failed, cancelled } = usage;
+      const count = (key: keyof typeof tokens) => tokens[key] === undefined ? "未知"
+        : `${tokens[key]}（覆盖 ${coverage[key]}/${requests} 次请求）`;
+      const ms = (n?: number) => n === undefined ? "未知" : n + " ms";
+      const summary = [
+        `请求 ${requests}，成功 ${completed}，失败 ${failed}，取消 ${cancelled}`,
+        `输入 Token: ${count("inputTokens")}\n输出 Token: ${count("outputTokens")}\n总 Token: ${count("totalTokens")}`,
+        `缓存读 Token: ${count("cacheReadTokens")}\n缓存写 Token: ${count("cacheWriteTokens")}`,
+        `最近耗时: ${ms(lastMetrics?.durationMs)}\n首 Token 延迟: ${ms(lastMetrics?.firstTokenLatencyMs)}`,
+      ];
+      if (command === "/status") summary.unshift(identity(agent), `Agent ID: ${app.id}`,
+        `状态: ${status}${lastError ? " " + lastError : ""}`, `已完成 ${completed} 轮，历史消息 ${messageCount} 条，有效上下文 ${contextTurns} 轮`,
+        `最近结算 runId: ${lastRunId ?? "无"}`);
+      return summary.join("\n");
+    }
+    default: return "未知命令，输入 /help 查看可用命令。";
+  }
+}

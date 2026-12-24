@@ -42,8 +42,11 @@ EDAgent（Engineering Documents Agent）是整个工程资料智能体项目的�
 - 模型通过统一接口注入，Harness 不绑定厂商。API Key 只从安全的本地配置读取，禁止提交、打印或写入事件、结果和统计。不得公开原始服务端错误正文或请求头。
 - 明确区分 Mock 和真实调用。普通测试和 `pnpm dev` 必须离线，真实调用失败禁止回退 Mock。执行失败必须如实报告，未经验证不得标记为验收通过。
 
+- 每个内存 Session 独占 Runtime，按完整成功问答提交历史。历史按角色传递，系统提示词和当前输入各注入一次。重置或退出须先中止并等待活动请求。CLI 命令在应用层处理。
+- 多轮测试核对 Pi Provider 实际收到的消息，覆盖预算裁剪、失败恢复、统计覆盖范围和会话隔离。
+
 ## 验证
 
 - 在项目根目录运行 `pnpm build`、`pnpm typecheck` 和 `pnpm test`。
 - 入口或依赖变更后执行 `pnpm dev`，检查报告和退出状态。变更依赖时同时执行 `pnpm install`。
-- 真实演示 `pnpm demo:live` 和在线测试 `pnpm test:live` 可能收费，须显式执行。
+- 使用 `pnpm start:mock` 离线验证多轮 CLI。按配置运行的 `pnpm start`、真实演示 `pnpm demo:live` 和在线测试 `pnpm test:live`、`pnpm test:live:session` 可能收费，须显式执行。

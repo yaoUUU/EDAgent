@@ -9,7 +9,7 @@ EDAgent · Template Agent
 工程表模板智能体
 ```
 
-P0.3.1 支持在真实 Pi Agent Loop 中运行单次文本任务，提供离线 Mock、DeepSeek 流式问答、取消、模型超时及用量统计。自主制作工程表模板是长期目标，当前尚未接入文件解析、Excel 生成、领域 Skill 或 HTTP API。
+P0.4 支持在 Pi Agent Loop 中运行多轮 CLI 和单轮文本任务，提供离线 Mock、DeepSeek 流式问答、取消、模型超时及用量统计。自主制作工程表模板是长期目标，当前尚未接入文件解析、Excel 生成、领域 Skill 或 HTTP API。
 
 ## 环境要求
 
@@ -19,6 +19,12 @@ P0.3.1 支持在真实 Pi Agent Loop 中运行单次文本任务，提供离线 
 | pnpm | `12.4.2`，由根 `package.json` 锁定 |
 | Git | 用于版本管理 |
 | Python | 后续工具开发使用 3.12，当前命令只需 Node.js 和 pnpm |
+
+## 多轮对话
+
+在仓库根目录运行 `pnpm start:mock` 进入离线 CLI。等待每次出现 `你 >` 后输入中文问题或命令。Mock 返回固定演示文本。通过 `/help` 查看命令，`/status`、`/history` 和 `/usage` 分别查看状态、历史和统计。运行中用 `/cancel` 或 Ctrl+C 取消，`/reset` 清空会话，`/exit` 退出。
+
+`pnpm start` 读取根目录 .env 和系统环境变量，未指定 Provider 时使用 Mock。示例文件选择 DeepSeek，发送对话可能收费。在线多轮测试 `pnpm test:live:session` 会向 DeepSeek 发送两次请求，需手动执行。详见[会话、预算与验收](docs/p0.4-session-cli.md)。
 
 ## DeepSeek 单次问答
 
@@ -54,9 +60,9 @@ pnpm dev
 | 路径 | 职责 |
 | --- | --- |
 | `apps/template-agent/` | 启动及实例组装、模型配置、系统提示词与 CLI。专属 Skill、Tool 注册、表模板业务逻辑和后续 HTTP API 归应用层 |
-| `packages/harness/` | 可复用的运行控制代码包，管理生命周期、事件、取消、超时及统计，不包含应用身份或领域逻辑 |
+| `packages/harness/` | 可复用的运行控制代码包，管理内存会话、上下文、生命周期、事件、取消、超时及统计，不包含应用身份或领域逻辑 |
 | `packages/pi-adapter/` | 管理 Pi npm 依赖，适配 Pi Agent 及模型流，提供独立 Mock |
-| `packages/contracts/` | 定义项目自己的初始化、运行结果及事件契约 |
+| `packages/contracts/` | 定义项目自己的初始化、会话、运行结果及事件契约 |
 | `tests/` | 使用严格 TypeScript 和 Node.js 内置测试运行器验证初始化、Pi 循环及模型协议 |
 | `docs/` | [架构](docs/architecture.md)与[开发路线图](docs/development-roadmap.md) |
 

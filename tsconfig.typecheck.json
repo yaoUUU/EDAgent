@@ -6,6 +6,7 @@
       "#contracts": ["./packages/contracts/src/index.ts"],
       "#harness": ["./packages/harness/src/index.ts"],
       "#pi-adapter": ["./packages/pi-adapter/src/index.ts"],
+      "#template-cli": ["./apps/template-agent/src/cli.ts"],
       "#template-config": ["./apps/template-agent/src/config.ts"],
       "@edagent/contracts": ["./packages/contracts/src/index.ts"],
       "@edagent/harness": ["./packages/harness/src/index.ts"],

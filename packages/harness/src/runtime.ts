@@ -7,6 +7,7 @@ import type {
   AgentRunResult,
   AgentRuntime,
   AgentStatus,
+  SessionMessage,
 } from "@edagent/contracts";
 
 const cancelled: AgentOutcome = {
@@ -42,7 +43,9 @@ export function createAgentRuntime(adapter: AgentAdapter, options: { modelTimeou
     }
   }
 
-  async function execute(runId: string, text: string, controller: AbortController): Promise<AgentRunResult> {
+  async function execute(
+    runId: string, text: string, controller: AbortController, history: readonly SessionMessage[],
+  ): Promise<AgentRunResult> {
     const { signal } = controller;
     const start = performance.now();
     const elapsed = () => Math.round(performance.now() - start);
@@ -52,7 +55,7 @@ export function createAgentRuntime(adapter: AgentAdapter, options: { modelTimeou
     let outcome: AgentOutcome = cancelled;
     try {
       if (!signal.aborted) {
-        // P0.3.1 has exactly one model request per adapter invocation.
+        // One model request per adapter invocation.
         if (options.modelTimeoutMs !== undefined) {
           timer = setTimeout(() => controller.abort(timedOut), options.modelTimeoutMs);
         }
@@ -62,7 +65,7 @@ export function createAgentRuntime(adapter: AgentAdapter, options: { modelTimeou
             firstTokenLatencyMs ??= elapsed();
           }
           emit(runId, event);
-        });
+        }, history);
       }
     } catch {
       outcome = runtimeFailure;
@@ -98,14 +101,14 @@ export function createAgentRuntime(adapter: AgentAdapter, options: { modelTimeou
   }
 
   return {
-    async run(text) {
+    async run(text, history = []) {
       if (closing) throw Object.assign(new Error("The runtime is disposed."), { code: "disposed" });
       if (active) throw Object.assign(new Error("The runtime is busy."), { code: "busy" });
 
       const controller = new AbortController();
       const runId = randomUUID();
       status = "running";
-      const result = Promise.resolve().then(() => execute(runId, text, controller));
+      const result = Promise.resolve().then(() => execute(runId, text, controller, history));
       active = { controller, result };
       return result;
     },

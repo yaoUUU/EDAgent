@@ -17,3 +17,4 @@ export function initialize(
     pi: checkPiDependencies(),
   };
 }
+export { createAgentSession } from "./session.js";

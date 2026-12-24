@@ -65,11 +65,21 @@ export function createPiAdapter({ systemPrompt }: AgentConfig, provider: PiModel
   return {
     provider: model.provider,
     model: model.id,
-    async run(text, signal, emit) {
+    async run(text, signal, emit, history = []) {
       const filter = createTextFilter?.();
       let httpStatus: number | undefined;
+      const messages = history.map(({ role, content, createdAt: timestamp }) => {
+        if (role === "user") return { role, content, timestamp };
+        // Pi requires usage metadata on replay. Only fresh responses count towards usage.
+        const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+        return {
+          role, timestamp, content: [{ type: "text", text: content }],
+          api: model.api, provider: model.provider, model: model.id, stopReason: "stop",
+          usage: { ...zero, totalTokens: 0, cost: { ...zero, total: 0 } },
+        } satisfies AssistantMessage;
+      });
       const agent = new Agent({
-        initialState: { systemPrompt, model },
+        initialState: { systemPrompt, model, messages },
         streamFn,
         onResponse: ({ status }) => { httpStatus = status; },
       });

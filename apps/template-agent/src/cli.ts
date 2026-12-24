@@ -1,0 +1,104 @@
+import { createInterface } from "node:readline";
+import type { Readable, Writable } from "node:stream";
+import { describe, identity, type CliAgent } from "./cli-commands.js";
+
+export async function runCli(agent: CliAgent, input: Readable = process.stdin, output: Writable = process.stdout) {
+  const { session } = agent;
+  const rl = createInterface({ input, output, prompt: "你 > ", historySize: 0, crlfDelay: Infinity });
+  const write = (text: string) => { output.write(text); };
+  let running = false;
+  let resetting = false;
+  let closing = false;
+  let streamed = false;
+  const unsubscribe = session.subscribe(event => {
+    if (!closing && !resetting && event.type === "message.delta") {
+      streamed = true;
+      write(event.payload.text);
+    }
+  });
+
+  function prompt() {
+    if (!closing && !running && !resetting) rl.prompt();
+  }
+
+  async function submit(text: string) {
+    running = true;
+    streamed = false;
+    write("\nEDAgent > ");
+    try {
+      const result = await session.run(text);
+      if (closing || resetting) return;
+      if (result.status !== "completed") write(`\n${result.error.code}: ${result.error.message}`);
+      else if (!streamed) write(result.message.text);
+      write("\n");
+    } catch (error) {
+      write(error instanceof Error && "code" in error && error.code === "invalid_input"
+        ? error.message + "\n" : "运行失败。\n");
+    } finally {
+      running = false;
+      prompt();
+    }
+  }
+
+  async function reset() {
+    resetting = true;
+    try {
+      await session.reset();
+      if (!closing) write(`\n会话已重置。Session: ${session.snapshot().sessionId}\n`);
+    } finally {
+      resetting = false;
+      prompt();
+    }
+  }
+
+  function interrupt() {
+    if (running || resetting) session.cancel();
+    else rl.close();
+  }
+
+  function line(raw: string) {
+    if (closing) return;
+    const text = raw.trim();
+    if (text === "/exit") return rl.close();
+    if (resetting) return write("会话正在重置，请稍后再试。\n");
+    if (text === "/reset") return void reset();
+    if (text === "/cancel") {
+      write(session.cancel() ? "\n正在取消。\n" : "当前没有可以取消的任务。\n");
+    } else if (text.startsWith("/")) {
+      write("\n" + describe(text, agent) + "\n");
+    } else if (text) {
+      if (running) return write("\n当前任务正在执行，请等待或输入 /cancel。\n");
+      return void submit(text);
+    }
+    prompt();
+  }
+
+  const inputError = () => {
+    write("\n读取输入失败。\n");
+    rl.close();
+  };
+  rl.on("error", inputError);
+  process.on("SIGINT", interrupt);
+  rl.on("SIGINT", interrupt);
+  rl.on("line", line);
+  try {
+    const closed = new Promise<void>(resolve => rl.once("close", () => {
+      closing = true;
+      resolve();
+    }));
+    write(identity(agent) + "\n\n输入 /help 查看可用命令\n\n");
+    prompt();
+    await closed;
+  } finally {
+    closing = true;
+    process.off("SIGINT", interrupt);
+    rl.off("SIGINT", interrupt);
+    rl.off("line", line);
+    rl.off("error", inputError);
+    rl.close();
+    input.destroy();
+    unsubscribe();
+    await session.dispose();
+    write("\n已退出。\n");
+  }
+}

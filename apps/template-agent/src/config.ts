@@ -1,6 +1,8 @@
-import { createAgentRuntime } from "@edagent/harness";
+import { createAgentRuntime, createAgentSession } from "@edagent/harness";
 import { createDeepSeekProvider, createMockModelProvider, createPiAdapter } from "@edagent/pi-adapter";
 import { systemPrompt } from "./system-prompt.js";
+
+export const app = { project: "EDAgent", id: "template-agent", name: "Template Agent", title: "工程表模板智能体" };
 
 export type ProviderMode = "mock" | "deepseek";
 
@@ -36,4 +38,28 @@ export function createTemplateAgent(mode?: ProviderMode, env: NodeJS.ProcessEnv 
     modelTimeoutMs,
     runtime: createAgentRuntime(adapter, { modelTimeoutMs }),
   };
+}
+
+export function createTemplateSession(mode?: ProviderMode, env: NodeJS.ProcessEnv = process.env):
+  Pick<TemplateAgent, "provider" | "model"> & { session: ReturnType<typeof createAgentSession> } {
+  function limit(name: string, fallback: number) {
+    const raw = env[name]?.trim() ?? String(fallback);
+    const n = Number(raw);
+    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(n) || n < 1) {
+      configError(`${name} 必须是正整数。`);
+    }
+    return n;
+  }
+  const maxTurns = limit("EDAGENT_MAX_CONTEXT_TURNS", 20);
+  const maxChars = limit("EDAGENT_MAX_CONTEXT_CHARS", 30000);
+  const { provider, model, runtime } = createTemplateAgent(mode, env);
+  const key = env.DEEPSEEK_API_KEY?.trim();
+  const session = createAgentSession(runtime, {
+    maxTurns, maxChars,
+    sanitize(text) {
+      const safe = text.replace(/(?:authorization|x-api-key)\s*:[^\r\n]*/gi, "[已隐藏]");
+      return key ? safe.replaceAll(key, "[已隐藏]") : safe;
+    },
+  });
+  return { provider, model, session };
 }

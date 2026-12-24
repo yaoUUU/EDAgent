@@ -80,7 +80,7 @@ export type AgentEvent = AgentEventData & {
 export type AgentEventListener = (event: AgentEvent) => void | Promise<void>;
 
 export interface AgentRuntime {
-  run(text: string): Promise<AgentRunResult>;
+  run(text: string, history?: readonly SessionMessage[]): Promise<AgentRunResult>;
   subscribe(listener: AgentEventListener): () => void;
   cancel(): boolean;
   getStatus(): AgentStatus;
@@ -94,5 +94,40 @@ export interface AgentAdapter {
     text: string,
     signal: AbortSignal,
     emit: (event: AgentMessageEvent) => void,
+    history?: readonly SessionMessage[],
   ): Promise<AgentOutcome>;
+}
+
+export interface SessionMessage {
+  readonly role: "user" | "assistant";
+  readonly content: string;
+  readonly createdAt: number;
+  readonly runId: string;
+}
+
+export interface SessionUsage {
+  readonly requests: number;
+  readonly completed: number;
+  readonly failed: number;
+  readonly cancelled: number;
+  readonly tokens: AgentUsage;
+  readonly coverage: Readonly<Record<keyof AgentUsage, number>>;
+}
+
+export interface SessionSnapshot {
+  readonly sessionId: string;
+  readonly status: AgentStatus;
+  readonly messageCount: number;
+  readonly contextTurns: number;
+  readonly lastRunId?: string;
+  readonly lastMetrics?: AgentRunMetrics;
+  readonly lastError?: AgentError["code"];
+  readonly usage: SessionUsage;
+}
+
+export interface AgentSession extends Pick<AgentRuntime, "cancel" | "subscribe" | "dispose"> {
+  run(text: string): Promise<AgentRunResult>;
+  snapshot(): SessionSnapshot;
+  history(): readonly SessionMessage[];
+  reset(): Promise<void>;
 }
