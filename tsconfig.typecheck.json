@@ -3,10 +3,14 @@
   "compilerOptions": {
     "noEmit": true,
     "paths": {
+      "#contracts": ["./packages/contracts/src/index.ts"],
+      "#harness": ["./packages/harness/src/index.ts"],
+      "#pi-adapter": ["./packages/pi-adapter/src/index.ts"],
+      "#template-config": ["./apps/template-agent/src/config.ts"],
       "@edagent/contracts": ["./packages/contracts/src/index.ts"],
       "@edagent/harness": ["./packages/harness/src/index.ts"],
       "@edagent/pi-adapter": ["./packages/pi-adapter/src/index.ts"]
     }
   },
-  "include": ["apps/*/src/**/*.ts", "packages/*/src/**/*.ts"]
+  "include": ["apps/*/src/**/*.ts", "packages/*/src/**/*.ts", "tests/**/*.ts"]
 }

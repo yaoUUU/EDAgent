@@ -1,6 +1,15 @@
 # EDAgent
 
-EDAgent（Engineering Documents Agent）面向工程电子档案。当前里程碑 P0.2 通过共享 Harness 和 Pi 适配层运行一次 Template Agent 任务，并用离线 Mock 模型验证真实 Pi Agent Loop、流式事件、错误和取消。
+EDAgent（Engineering Documents Agent）是整个工程资料智能体项目的名称。项目采用 Monorepo 架构，用 pnpm Workspace 管理独立应用和共享基础包。EDAgent 本身不作为上级调度 Agent 运行。
+
+当前只开发 **EDAgent Template Agent（工程表模板智能体）**。应用名为 `Template Agent`，ID 为 `template-agent`，包名为 `@edagent/template-agent`。终端演示显示两行名称。
+
+```text
+EDAgent · Template Agent
+工程表模板智能体
+```
+
+P0.3.1 支持在真实 Pi Agent Loop 中运行单次文本任务，提供离线 Mock、DeepSeek 流式问答、取消、模型超时及用量统计。自主制作工程表模板是长期目标，当前尚未接入文件解析、Excel 生成、领域 Skill 或 HTTP API。
 
 ## 环境要求
 
@@ -9,13 +18,15 @@ EDAgent（Engineering Documents Agent）面向工程电子档案。当前里程�
 | Node.js | `>=22.19.0`，与所选 Pi npm 包一致 |
 | pnpm | `12.4.2`，由根 `package.json` 锁定 |
 | Git | 用于版本管理 |
-| Python | 后续工具开发使用 3.12，P0.2 的命令只需 Node.js 和 pnpm |
+| Python | 后续工具开发使用 3.12，当前命令只需 Node.js 和 pnpm |
 
 ## DeepSeek 单次问答
 
-在根目录的 `.env` 中填写 `DEEPSEEK_API_KEY`，或设置同名环境变量。运行 `pnpm demo:live` 会向 DeepSeek 发送一次关于检验批质量验收记录用途的固定提问，可能产生费用。
+在根目录参照 [.env.example](.env.example) 创建本地 `.env`，填写 `DEEPSEEK_API_KEY`，或设置同名系统环境变量。已有环境变量优先。请勿提交或打印密钥。
 
-终端逐段显示 `deepseek-flash` 的回答，随后显示本次运行耗时和模型返回的输入、输出 Token 数。输入包含缓存部分，缺少用量时显示 `N/A`。按 Ctrl+C 可取消请求。缺少密钥或调用失败时命令以非零状态退出。
+- `pnpm dev` 强制使用 Mock，不加载根目录 `.env`。`pnpm demo:live` 和 `pnpm test:live` 强制使用 DeepSeek，分别演示和测试一次短问答，每条命令都可能产生费用。显式模式优先于 `EDAGENT_PROVIDER`。
+- 默认模型为 `deepseek-flash`。设置 `EDAGENT_MODEL=deepseek-v4-pro` 可切换到当前 Pi 目录中的另一模型。请求超时由 `EDAGENT_TIMEOUT_MS` 控制，默认 120000 毫秒。
+- 真实演示逐段显示回答，并报告运行 ID、耗时、首个可见文本延迟和 Token 统计。输入包含缓存部分，未知显示 `N/A`。按 Ctrl+C 可取消。配置或请求失败以非零状态退出，不回退 Mock。详见 [DeepSeek 接入与验收](docs/p0.3-deepseek.md)。
 
 ## 离线验收
 
@@ -30,21 +41,23 @@ pnpm dev
 ```
 
 - `build` 按 TypeScript 项目引用顺序编译到各包的 `dist/`。
-- `typecheck` 从源码执行严格类型检查，无需先构建。
-- `test` 构建后运行 P0.1 初始化测试和 P0.2 运行时集成测试。
+- `typecheck` 对应用、共享包、测试和辅助代码执行严格类型检查，无需先构建。
+- `test` 编译 TypeScript 测试到 `tests/dist/`，用 `node:test` 运行初始化、运行时及模拟 DeepSeek 请求的离线测试。在线测试单独存放。
 - `dev` 输出初始化 JSON 和一次 Mock 演示。确认 `project` 为 `EDAgent`、`pi.loaded` 为 `true`、两项 Pi 版本均为 `1.11.0`。随后应依次看到 `run.started`、`message.started`、两条 `message.delta`、`message.completed` 和 `run.completed`，最终文本为 `Hello from the Mock model.`，退出码为 `0`。
 
 直接执行 `node apps/template-agent/dist/index.js` 可以单独获取 P0.1 的初始化 JSON。生命周期、事件和模型接入说明见 [P0.2 运行时](docs/p0.2-runtime.md)。
 
 ## 工作区
 
+未来的 EDAgent Project Agent（工程项目智能体）暂不创建或开发。两个应用仅共享基础代码，禁止相互直接依赖或要求对方运行。各自拥有独立的启动入口、Agent 实例、模型配置、系统提示词、会话和上下文、Skill 清单、Tool 注册清单、文件工作空间、权限配置、运行状态、HTTP 服务及 Docker 部署配置。业务身份由应用入口注入。按需增加共享包，不创建空模块。
+
 | 路径 | 职责 |
 | --- | --- |
-| `apps/template-agent/` | 表模板 Agent 应用入口，组合依赖、打印初始化报告并运行 Mock 演示 |
-| `packages/harness/` | 共享初始化和 Runtime，管理运行状态、单实例并发、取消和事件分发 |
+| `apps/template-agent/` | 启动及实例组装、模型配置、系统提示词与 CLI。专属 Skill、Tool 注册、表模板业务逻辑和后续 HTTP API 归应用层 |
+| `packages/harness/` | 可复用的运行控制代码包，管理生命周期、事件、取消、超时及统计，不包含应用身份或领域逻辑 |
 | `packages/pi-adapter/` | 管理 Pi npm 依赖，适配 Pi Agent 及模型流，提供独立 Mock |
 | `packages/contracts/` | 定义项目自己的初始化、运行结果及事件契约 |
-| `tests/` | 使用 Node.js 内置测试运行器验证初始化和真实 Pi 循环 |
+| `tests/` | 使用严格 TypeScript 和 Node.js 内置测试运行器验证初始化、Pi 循环及模型协议 |
 | `docs/` | [架构](docs/architecture.md)与[开发路线图](docs/development-roadmap.md) |
 
 锁文件 `pnpm-lock.yaml` 记录解析后的依赖树，可用 `pnpm install --frozen-lockfile` 验证。构建输出进入 `dist/`，后续本地运行产物可放入已忽略的 `.runtime/`。

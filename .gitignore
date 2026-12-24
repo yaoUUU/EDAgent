@@ -1,6 +1,8 @@
 node_modules/
 .pnpm-store/
 dist/
+.cache/
+*.tmp
 *.tsbuildinfo
 .runtime/
 .env

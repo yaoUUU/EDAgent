@@ -7,10 +7,18 @@
   "engines": {
     "node": ">=22.19.0"
   },
+  "imports": {
+    "#contracts": "./packages/contracts/dist/index.js",
+    "#harness": "./packages/harness/dist/index.js",
+    "#pi-adapter": "./packages/pi-adapter/dist/index.js",
+    "#template-config": "./apps/template-agent/dist/config.js"
+  },
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc -p tsconfig.typecheck.json",
-    "test": "pnpm run build && node --test tests/*.test.mjs",
+    "build:tests": "pnpm run build && tsc -p tests/tsconfig.json",
+    "test": "pnpm run build:tests && node --import ./tests/dist/fixtures/offline.js --test \"tests/dist/*.test.js\"",
+    "test:live": "pnpm run build:tests && node --env-file-if-exists=.env --test tests/dist/live/deepseek.live.js",
     "dev": "pnpm run build && node apps/template-agent/dist/index.js --demo",
     "demo:live": "pnpm run build && node --env-file-if-exists=.env apps/template-agent/dist/index.js --live"
   },

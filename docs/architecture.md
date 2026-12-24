@@ -2,7 +2,9 @@
 
 ## 项目定位与长期业务目标
 
-EDAgent 当前开发的表模板 Agent（Template Agent）是工程电子档案系统中的独立领域智能体。所有后续开发和架构决策优先服务于**表模板 Agent 自主制作工程表模板**。下表描述长期目标，阶段交付范围见[开发路线图](development-roadmap.md)。
+EDAgent（Engineering Documents Agent）是整个工程资料智能体项目的名称。项目采用 Monorepo 架构，用 pnpm Workspace 管理多个独立应用及共享基础包。EDAgent 本身不作为额外的上级调度 Agent 运行。
+
+当前开发 EDAgent Template Agent（工程表模板智能体）。开发和架构决策优先服务于**表模板 Agent 自主制作工程表模板**。下表描述长期目标，阶段交付范围见[开发路线图](development-roadmap.md)。
 
 | 业务环节 | 表模板 Agent 的职责 |
 | --- | --- |
@@ -16,9 +18,19 @@ EDAgent 当前开发的表模板 Agent（Template Agent）是工程电子档案�
 
 ## 领域智能体与共享 Harness
 
-未来的项目 Agent（Project Agent）负责实际工程项目中的业务执行，包括资料填写、业务引导、第三方系统对接、审批流程辅助和归档。当前阶段不开发项目 Agent。
+| 应用 | 目录与职责 |
+| --- | --- |
+| EDAgent Template Agent（工程表模板智能体） | `apps/template-agent/` 负责启动、Agent 实例组装、系统提示词、模型配置、专属 Skill、Tool 注册、表模板业务逻辑、CLI 及后续 HTTP API。 |
+| EDAgent Project Agent（工程项目智能体） | 未来位于 `apps/project-agent/`，负责资料填写、业务引导、第三方系统对接、审批流程辅助和归档。当前不创建目录、不开发。 |
 
-两个 Agent 共享自研 Harness 的基础代码和必要的契约。每个 Agent 都有独立的应用入口、系统提示词、Skill、Tool、运行实例、工作空间和部署配置，分别运行和部署。
+当前应用名为 `Template Agent`，ID 为 `template-agent`，包名为 `@edagent/template-agent`。终端分两行显示 `EDAgent · Template Agent` 和 `工程表模板智能体`。所有业务身份信息由具体应用入口注入，禁止在共享 Harness 中硬编码。
+
+两个应用不得彼此直接依赖，也不得要求对方先启动或持续运行。共享 Harness 以可复用代码包形式分别加载。每个应用独立管理以下内容。
+
+- 启动入口、Agent 实例、模型配置和系统提示词。
+- 会话和上下文、专属 Skill 清单、Tool 注册清单。
+- 文件工作空间、权限配置、运行状态。
+- HTTP 服务及 Docker 部署配置。各应用可单独运行和部署，P0.3.1 尚未提供这些服务和部署文件。
 
 表模板 Agent 的领域知识、系统提示词、Skill 和 Tool 由 `apps/template-agent` 或其领域模块组织。共享 Harness 不得包含具体表模板业务逻辑。例如，Harness 可以记录工具执行状态和传递校验结果，判断 Excel 模板的填写空间是否充足、如何修复打印布局则由表模板 Agent 及其领域 Skill 和 Tool 负责。
 
@@ -39,9 +51,11 @@ graph TD
 
 Pi 适配层使用官方 npm 包公开导出的 `Agent` 和 `createModels`，分别从 Core 的公开包元数据和 Pi AI 的 `PI_AI_VERSION` 读取版本。两包固定为 `1.11.0`。Core 声明依赖同版本 Pi AI，且两个包的 Node.js 下限均为 `22.19.0`。参阅 [Core README](https://github.com/earendil-works/pi/blob/v1.11.0/packages/agent/README.md)、[Core package.json](https://github.com/earendil-works/pi/blob/v1.11.0/packages/agent/package.json)、[Pi AI README](https://github.com/earendil-works/pi/blob/v1.11.0/packages/ai/README.md) 和 [Pi AI package.json](https://github.com/earendil-works/pi/blob/v1.11.0/packages/ai/package.json)。
 
-应用与库使用 NodeNext ESM，工作区包的公开入口指向编译产物。独立类型检查直接解析工作区源码。P0.2 的运行状态和订阅者保存在 Harness 实例内，每次运行只携带系统提示词和当前用户消息，每个已接受的运行只发布一个终态事件。安装版本的 API 与事件映射见 [P0.2 运行时](p0.2-runtime.md)。
+应用、共享包、自动化测试及其辅助代码使用严格 TypeScript 和 NodeNext ESM。工作区包公开入口指向编译产物，独立类型检查直接解析源码。`packages/contracts/` 定义公共接口和类型。`packages/harness/` 在实例内保存运行状态和订阅者，按运行标识隔离事件、管理取消和统计。`packages/pi-adapter/` 适配 Pi Agent Core、Pi AI 和模型流。每次运行只携带系统提示词和当前用户消息，每个已接受的运行只发布一个终态事件。见 [P0.2 运行时](p0.2-runtime.md) 和 [P0.3.1 模型接入](p0.3-deepseek.md)。
 
 ## 后续演进
+
+仅在实际需求出现时增加 `packages/skill-manager`、`packages/tool-registry`、`packages/python-runner`、`packages/connector` 或 `packages/storage`。禁止预建空模块，保留已有符合约定的目录。
 
 - Harness 负责任务生命周期、运行目录和通用结果契约校验。可复用的 Agent 状态、事件及工具执行能力通过适配层使用 Pi 提供的实现。
 - 独立管理 Skill 和 Tool。Skill 负责工程语义与业务规则，Tool 负责可复现的文件或数据操作，结果以真实工具输出和产物为依据。

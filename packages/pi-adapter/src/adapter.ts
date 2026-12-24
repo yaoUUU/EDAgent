@@ -1,23 +1,78 @@
 import { Agent, type StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
-import type { AgentAdapter, AgentConfig, AgentMessage } from "@edagent/contracts";
+import type { AgentAdapter, AgentConfig, AgentError, AgentMessage, AgentUsage } from "@edagent/contracts";
 
 export interface PiModelProvider {
   readonly model: Model<Api>;
   readonly streamFn: StreamFn;
+  /** Each stream needs its own buffer because credentials may span chunks. */
+  readonly createTextFilter?: () => (text: string, final: boolean) => string;
 }
 
-function toMessage(message: AssistantMessage): AgentMessage {
+function toMessage(message: AssistantMessage, filter: PiModelProvider["createTextFilter"]): AgentMessage {
+  const text = message.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("");
   return {
     role: "assistant",
-    text: message.content.flatMap((block) => block.type === "text" ? [block.text] : []).join(""),
+    text: filter?.()(text, true) ?? text,
   };
 }
 
-export function createPiAdapter({ systemPrompt }: AgentConfig, { model, streamFn }: PiModelProvider): AgentAdapter {
+function toUsage(usage: AssistantMessage["usage"] | undefined): AgentUsage | undefined {
+  // Pi initializes all counters to zero before receiving a usage chunk.
+  if (!usage || !Number.isSafeInteger(usage.totalTokens) || usage.totalTokens <= 0) return;
+  const { input, output, cacheRead, cacheWrite, totalTokens } = usage;
+  if (![input, output, cacheRead, cacheWrite].every(value => Number.isSafeInteger(value) && value >= 0)) {
+    return { totalTokens };
+  }
   return {
+    inputTokens: input + cacheRead + cacheWrite,
+    outputTokens: output,
+    totalTokens,
+    cacheReadTokens: cacheRead,
+    cacheWriteTokens: cacheWrite,
+  };
+}
+
+function modelError(status?: number, message?: AssistantMessage): AgentError {
+  if (message?.stopReason === "length") {
+    return { code: "model_output_truncated", message: "模型输出达到长度上限，回答不完整。" };
+  }
+  switch (status) {
+    case 401:
+      return { code: "model_auth_error", message: "模型认证失败，请检查密钥。" };
+    case 402:
+      return { code: "model_insufficient_balance", message: "模型账户余额不足。" };
+    case 408:
+    case 504:
+      return { code: "model_timeout", message: "模型服务返回请求超时。" };
+    case 429:
+      return { code: "model_rate_limit", message: "模型请求受到限流，请稍后再试。" };
+  }
+  if (status !== undefined && status >= 500 && status < 600) {
+    return { code: "model_unavailable", message: "模型服务暂时不可用。" };
+  }
+  // Pi exposes SDK connection failures as formatted strings, sometimes with a cause.
+  const detail = message?.errorMessage ?? "";
+  if (detail === "Provider finish_reason: network_error" ||
+      (status === undefined && /^Connection error\.(?:$|: )/.test(detail))) {
+    return { code: "model_network_error", message: "模型网络连接失败。" };
+  }
+  return { code: "model_error", message: "模型未能完成回答。" };
+}
+
+export function createPiAdapter({ systemPrompt }: AgentConfig, provider: PiModelProvider): AgentAdapter {
+  const { model, streamFn, createTextFilter } = provider;
+  return {
+    provider: model.provider,
+    model: model.id,
     async run(text, signal, emit) {
-      const agent = new Agent({ initialState: { systemPrompt, model }, streamFn });
+      const filter = createTextFilter?.();
+      let httpStatus: number | undefined;
+      const agent = new Agent({
+        initialState: { systemPrompt, model },
+        streamFn,
+        onResponse: ({ status }) => { httpStatus = status; },
+      });
       let finalMessage: AssistantMessage | undefined;
       const unsubscribe = agent.subscribe((event) => {
         switch (event.type) {
@@ -29,12 +84,16 @@ export function createPiAdapter({ systemPrompt }: AgentConfig, { model, streamFn
             break;
           case "message_update":
             if (event.assistantMessageEvent.type === "text_delta") {
-              emit({ type: "message.delta", payload: { text: event.assistantMessageEvent.delta } });
+              const { delta } = event.assistantMessageEvent;
+              const visible = filter?.(delta, false) ?? delta;
+              if (visible) emit({ type: "message.delta", payload: { text: visible } });
             }
             break;
           case "message_end":
             if (event.message.role === "assistant" && event.message.stopReason === "stop") {
-              emit({ type: "message.completed", payload: toMessage(event.message) });
+              const tail = filter?.("", true);
+              if (tail) emit({ type: "message.delta", payload: { text: tail } });
+              emit({ type: "message.completed", payload: toMessage(event.message, createTextFilter) });
             }
             break;
           case "agent_end": {
@@ -51,24 +110,14 @@ export function createPiAdapter({ systemPrompt }: AgentConfig, { model, streamFn
         if (!signal.aborted) {
           await agent.prompt({ role: "user", content: text, timestamp: Date.now() });
         }
-        if (signal.aborted || finalMessage?.stopReason === "aborted") {
-          return { status: "cancelled", error: { code: "cancelled", message: "The run was cancelled." } };
+        const usage = toUsage(finalMessage?.usage);
+        if (signal.aborted) {
+          return { status: "cancelled", error: { code: "cancelled", message: "已取消本次运行。" }, usage };
         }
         if (finalMessage?.stopReason === "stop") {
-          const { input, cacheRead, cacheWrite, output } = finalMessage.usage;
-          return {
-            status: "completed",
-            message: toMessage(finalMessage),
-            // Pi initializes every counter to zero before the server reports usage.
-            usage: finalMessage.usage.totalTokens > 0
-              ? { inputTokens: input + cacheRead + cacheWrite, outputTokens: output }
-              : undefined,
-          };
+          return { status: "completed", message: toMessage(finalMessage, createTextFilter), usage };
         }
-        return {
-          status: "failed",
-          error: { code: "model_error", message: "The model did not complete its response." },
-        };
+        return { status: "failed", error: modelError(httpStatus, finalMessage), usage };
       } finally {
         signal.removeEventListener("abort", abort);
         unsubscribe();

@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import process from "node:process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkPiDependencies } from "../packages/pi-adapter/dist/index.js";
+import { checkPiDependencies } from "#pi-adapter";
 
 test("loads the public Pi exports from the pinned npm packages", () => {
   assert.deepEqual(checkPiDependencies(), {
@@ -14,8 +14,9 @@ test("loads the public Pi exports from the pinned npm packages", () => {
 });
 
 test("Template Agent starts and reports its runtime and loaded dependencies", () => {
-  const entry = fileURLToPath(new URL("../apps/template-agent/dist/index.js", import.meta.url));
-  const output = execFileSync(process.execPath, [entry], { encoding: "utf8" });
+  const entry = fileURLToPath(new URL("../../apps/template-agent/dist/index.js", import.meta.url));
+  const offline = ["--import", new URL("./fixtures/offline.js", import.meta.url).href];
+  const output = execFileSync(process.execPath, [...offline, entry], { encoding: "utf8" });
 
   assert.deepEqual(JSON.parse(output), {
     project: "EDAgent",

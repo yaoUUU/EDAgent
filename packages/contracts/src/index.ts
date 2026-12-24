@@ -26,19 +26,39 @@ export interface AgentMessage {
 export type AgentStatus = "idle" | "running" | "completed" | "failed" | "cancelled" | "disposed";
 
 export interface AgentError {
-  readonly code: "model_error" | "runtime_error" | "cancelled";
+  readonly code: "config_error" | "model_auth_error" | "model_insufficient_balance"
+    | "model_rate_limit" | "model_timeout" | "model_unavailable" | "model_network_error"
+    | "model_output_truncated" | "model_error" | "runtime_error" | "cancelled" | "busy" | "disposed";
   readonly message: string;
 }
 
-export type AgentOutcome =
+export interface AgentUsage {
+  readonly inputTokens?: number;
+  readonly outputTokens?: number;
+  readonly totalTokens?: number;
+  readonly cacheReadTokens?: number;
+  readonly cacheWriteTokens?: number;
+}
+
+export interface AgentRunMetrics {
+  readonly durationMs: number;
+  readonly firstTokenLatencyMs?: number;
+}
+
+export type AgentOutcome = { readonly usage?: AgentUsage } & (
   | {
       readonly status: "completed";
       readonly message: AgentMessage;
-      readonly usage?: { readonly inputTokens: number; readonly outputTokens: number };
     }
-  | { readonly status: "failed" | "cancelled"; readonly error: AgentError };
+  | { readonly status: "failed" | "cancelled"; readonly error: AgentError }
+);
 
-export type AgentRunResult = AgentOutcome & { readonly runId: string };
+export type AgentRunResult = AgentOutcome & {
+  readonly runId: string;
+  readonly provider?: string;
+  readonly model?: string;
+  readonly metrics: AgentRunMetrics;
+};
 
 export type AgentMessageEvent =
   | { readonly type: "message.started"; readonly payload: { readonly role: "assistant" } }
@@ -68,6 +88,8 @@ export interface AgentRuntime {
 }
 
 export interface AgentAdapter {
+  readonly provider?: string;
+  readonly model?: string;
   run(
     text: string,
     signal: AbortSignal,
