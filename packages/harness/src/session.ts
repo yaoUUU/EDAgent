@@ -6,7 +6,7 @@ import { selectHistory, type ContextLimits } from "./context.js";
 
 function emptyUsage() {
   return {
-    requests: 0, completed: 0, failed: 0, cancelled: 0,
+    requests: 0, modelRequests: 0, toolCalls: 0, completed: 0, failed: 0, cancelled: 0,
     tokens: {} as Partial<Record<keyof AgentUsage, number>>,
     coverage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
   };
@@ -40,7 +40,9 @@ export function createAgentSession(runtime: AgentRuntime, options: SessionOption
 
   async function execute(input: string) {
     const createdAt = Date.now();
-    const result = await runtime.run(input, selectHistory(history, limits, input));
+    const result = await runtime.run(input, selectHistory(history, limits, input), sessionId);
+    usage.modelRequests += result.modelRequests;
+    usage.toolCalls += result.toolCalls;
     const { runId, metrics } = result;
     status = result.status;
     usage[status]++;
@@ -50,7 +52,7 @@ export function createAgentSession(runtime: AgentRuntime, options: SessionOption
       const value = result.usage?.[key];
       if (value !== undefined) {
         usage.tokens[key] = (usage.tokens[key] ?? 0) + value;
-        usage.coverage[key]++;
+        usage.coverage[key] += result.coverage[key] ?? 0;
       }
     }
     if (result.status === "completed") {
@@ -64,6 +66,7 @@ export function createAgentSession(runtime: AgentRuntime, options: SessionOption
   }
 
   return {
+    tools: () => runtime.tools?.() ?? [],
     snapshot: () => ({
       sessionId, status, messageCount: history.length,
       contextTurns: selectHistory(history, limits).length / 2,
@@ -97,6 +100,7 @@ export function createAgentSession(runtime: AgentRuntime, options: SessionOption
           await active;
         }
         if (closing) return;
+        runtime.resetTools?.();
         sessionId = randomUUID();
         history = [];
         usage = emptyUsage();

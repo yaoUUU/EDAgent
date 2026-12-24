@@ -1,0 +1,199 @@
+import { randomUUID } from "node:crypto";
+import { linkSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
+import { access, constants, lstat, open, opendir, unlink } from "node:fs/promises";
+import { extname, join, relative, resolve } from "node:path";
+import { ToolFailure, ToolRegistry, type ToolData, type ToolDefinition } from "@edagent/harness";
+
+const maxFiles = 50;
+
+function sameFile(a: { dev: bigint; ino: bigint }, b: { dev: bigint; ino: bigint }) {
+  return a.dev === b.dev && a.ino === b.ino;
+}
+interface Entry {
+  fileId: string;
+  name: string;
+  extension: string;
+  size: number;
+  modifiedAt: string;
+  fingerprint: string;
+}
+interface Snapshot { files: Entry[]; selected?: string }
+
+function metadata({ fileId, name, extension, size, modifiedAt }: Entry) {
+  return { fileId, name, extension, size, modifiedAt };
+}
+
+function schema(properties: ToolDefinition["parameters"]["properties"], ...required: string[]): ToolDefinition["parameters"] {
+  return { type: "object", properties, required, additionalProperties: false };
+}
+
+export function createWorkspace(directory: string, maxTables: number, sanitize: (text: string) => string) {
+  const root = resolve(directory);
+  const registry = new ToolRegistry();
+  let saved: Snapshot = { files: [] };
+  let current = saved;
+  const writes = new Map<string, { signature: string; task: ToolData }>();
+
+  function folder(name: "input" | "tasks" | "temp" | "output") {
+    try {
+      mkdirSync(root, { recursive: true });
+      if (lstatSync(root).isSymbolicLink()) throw new Error();
+      const path = join(root, name);
+      try { mkdirSync(path); } catch (e) {
+        if (!(e instanceof Error && "code" in e && e.code === "EEXIST")) throw e;
+      }
+      const stat = lstatSync(path);
+      if (!stat.isDirectory() || stat.isSymbolicLink() ||
+          relative(realpathSync.native(root), realpathSync.native(path)) !== name) throw new Error();
+      return path;
+    } catch {
+      throw new ToolFailure("workspace_error");
+    }
+  }
+
+  async function inspect(name: string, fileId: string): Promise<Entry> {
+    const path = join(folder("input"), name);
+    const stat = await lstat(path, { bigint: true });
+    if (!stat.isFile() || stat.nlink !== 1n || stat.isSymbolicLink() ||
+        relative(realpathSync.native(folder("input")), realpathSync.native(path)) !== name)
+      throw new ToolFailure("stale_reference");
+    return { fileId, name, size: Number(stat.size), extension: extname(name).slice(1).toLowerCase(),
+      modifiedAt: stat.mtime.toISOString(),
+      fingerprint: [stat.dev, stat.ino, stat.birthtimeNs, stat.ctimeNs, stat.mtimeNs, stat.size].join("/") };
+  }
+
+  async function lookup(id: unknown) {
+    const entry = current.files.find(f => f.fileId === id);
+    if (!entry) throw new ToolFailure("stale_reference");
+    try {
+      const fresh = await inspect(entry.name, entry.fileId);
+      if (fresh.fingerprint === entry.fingerprint) return entry;
+    } catch { /* A deleted, replaced or inaccessible source invalidates the reference. */ }
+    throw new ToolFailure("stale_reference");
+  }
+
+  registry.register({
+    name: "list_workspace_files", description: "按文件名顺序列出授权输入文件，可用 extension 过滤扩展名（如 pdf）。",
+    parameters: schema({ extension: { type: "string", maxLength: 20 } }),
+    async execute({ extension }, { signal }) {
+      const filter = String(extension ?? "").toLowerCase().replace(/^\./, "");
+      if (extension !== undefined && !/^[a-z0-9]+$/.test(filter)) throw new ToolFailure("invalid_arguments");
+      folder("tasks");
+      folder("temp");
+      folder("output");
+      const files: Entry[] = [];
+      let truncated = false;
+      for await (const item of await opendir(folder("input"))) {
+        signal.throwIfAborted();
+        const name = item.name;
+        if (!item.isFile() || item.isSymbolicLink() || name.startsWith(".") || sanitize(name) !== name ||
+            /[\\/:\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]|[. ]$/.test(name) ||
+            (filter && extname(name).slice(1).toLowerCase() !== filter)) continue;
+        if (files.length === maxFiles && name > files[maxFiles - 1].name && truncated) continue;
+        let entry: Entry;
+        try { entry = await inspect(name, randomUUID()); }
+        catch (e) {
+          if (e instanceof ToolFailure && e.code === "workspace_error") throw e;
+          continue;
+        }
+        files.push(entry);
+        files.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+        if (files.length > maxFiles) {
+          files.pop();
+          truncated = true;
+        }
+      }
+      signal.throwIfAborted();
+      current = { files };
+      return { files: files.map(metadata), truncated, limit: maxFiles };
+    },
+    validateResult: data => Array.isArray(data.files) && data.files.length <= maxFiles && typeof data.truncated === "boolean",
+  });
+
+  const idField = { type: "string", maxLength: 36 } as const;
+  registry.register({
+    name: "get_document_info", description: "按列表中的 fileId 核实文件大小（字节）、类型、修改时间和可读性。",
+    parameters: schema({ fileId: idField }, "fileId"),
+    async execute({ fileId }, { signal }) {
+      const entry = await lookup(fileId);
+      const readable = await access(join(folder("input"), entry.name), constants.R_OK).then(() => true, () => false);
+      await lookup(fileId);
+      signal.throwIfAborted();
+      current = { ...current, selected: entry.fileId };
+      return { ...metadata(entry), readable };
+    },
+    validateResult: data => typeof data.readable === "boolean" && typeof data.fileId === "string" && Number.isSafeInteger(data.size),
+  });
+
+  registry.register({
+    name: "create_template_task", description: "仅在用户明确要求时按已确认的文件 ID 创建待处理任务，不制作 Excel。",
+    parameters: schema({ sourceFileId: idField, requestedTableCount: { type: "integer", minimum: 1, maximum: maxTables },
+      standardNumber: { type: "string", maxLength: 100 }, instructions: { type: "string", maxLength: 1000 } },
+      "sourceFileId", "requestedTableCount"),
+    async execute(args, { runId, toolCallId, signal }) {
+      const key = JSON.stringify([runId, toolCallId]);
+      const signature = JSON.stringify(args, Object.keys(args).sort());
+      const previous = writes.get(key);
+      if (previous) {
+        if (previous.signature !== signature) throw new ToolFailure("call_conflict");
+        return previous.task;
+      }
+      const source = await lookup(args.sourceFileId);
+      const taskId = randomUUID();
+      if (Object.values(args).some(value => typeof value === "string" && sanitize(value) !== value))
+        throw new ToolFailure("invalid_arguments");
+      const task = { ...args, taskId, sourceFileName: source.name, createdAt: new Date().toISOString(), status: "pending" };
+      const target = folder("tasks");
+      const staging = join(target, "." + taskId + ".tmp");
+      const parent = lstatSync(target, { bigint: true });
+      function verifyParent() {
+        if (!sameFile(parent, lstatSync(folder("tasks"), { bigint: true })))
+          throw new ToolFailure("workspace_error");
+      }
+      signal.throwIfAborted();
+      const handle = await open(staging, "wx", 0o600);
+      let identity;
+      try {
+        try {
+          identity = await handle.stat({ bigint: true });
+          verifyParent();
+          await handle.writeFile(JSON.stringify(task, null, 2), { signal });
+          await handle.sync();
+        } finally { await handle.close(); }
+        await lookup(source.fileId);
+        signal.throwIfAborted();
+        if (writes.has(key)) throw new ToolFailure("call_conflict");
+        // Atomic no-replace publication. No await between the abort check and recording the effect.
+        verifyParent();
+        const staged = lstatSync(staging, { bigint: true });
+        if (!staged.isFile() || staged.nlink !== 1n || !sameFile(identity, staged))
+          throw new ToolFailure("workspace_error");
+        linkSync(staging, join(target, taskId + ".json"));
+        writes.set(key, { signature, task });
+        return task;
+      } finally {
+        try {
+          verifyParent();
+          if (identity && sameFile(identity, lstatSync(staging, { bigint: true }))) await unlink(staging);
+        } catch { /* Cleanup cannot roll back an already published task. */ }
+      }
+    },
+    validateResult: data => data.status === "pending" && typeof data.taskId === "string" &&
+      typeof data.sourceFileId === "string" && Number.isSafeInteger(data.requestedTableCount),
+    committedId: data => String(data.taskId),
+  });
+
+  return { registry, references: {
+    context() {
+      if (!saved.files.length) return "";
+      return "\n最近成功列表按原序的 fileId（序号从1起）和最近查询的 selected：" +
+        JSON.stringify({ ids: saved.files.map(f => f.fileId), selected: saved.selected });
+    },
+    settle(success: boolean) {
+      if (success) saved = current;
+      current = saved;
+      writes.clear();
+    },
+    reset() { current = saved = { files: [] }; writes.clear(); },
+  } };
+}

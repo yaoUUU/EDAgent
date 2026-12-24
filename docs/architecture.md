@@ -30,7 +30,7 @@ EDAgent（Engineering Documents Agent）是整个工程资料智能体项目的�
 - 启动入口、Agent 实例、模型配置和系统提示词。
 - 会话和上下文、专属 Skill 清单、Tool 注册清单。
 - 文件工作空间、权限配置、运行状态。
-- HTTP 服务及 Docker 部署配置。各应用可单独运行和部署，P0.4 尚未提供这些服务和部署文件。
+- HTTP 服务及 Docker 部署配置。各应用可单独运行和部署，P0.5 尚未提供这些服务和部署文件。
 
 表模板 Agent 的领域知识、系统提示词、Skill 和 Tool 由 `apps/template-agent` 或其领域模块组织。共享 Harness 不得包含具体表模板业务逻辑。例如，Harness 可以记录工具执行状态和传递校验结果，判断 Excel 模板的填写空间是否充足、如何修复打印布局则由表模板 Agent 及其领域 Skill 和 Tool 负责。
 
@@ -57,10 +57,16 @@ Pi 适配层使用官方 npm 包公开导出的 `Agent` 和 `createModels`，分
 
 早期设计见 [P0.2 运行时](p0.2-runtime.md) 和 [P0.3.1 模型接入](p0.3-deepseek.md)。
 
+## P0.5 工具调用
+
+应用为每个 Runtime 创建独立的 ToolRegistry 和工作空间引用状态。契约层定义工具描述、参数、结构化结果、上下文与事件。Harness 通过 RunControl 向适配器提供本轮可用工具、模型请求计时和工具执行入口，按 runId 归集事件与用量。应用在成功时提交引用快照，失败时恢复上一份。任务写入一经发布即独立于会话存在。
+
+Pi Adapter 将描述映射成 AgentTool，使用 Pi 的串行执行模式。Pi 负责生成工具消息、参数校验、调度及继续请求模型。Harness 复核原始参数、约束次数与结果，应用只处理受限的文件元数据和任务创建。详见 [P0.5](p0.5-tool-calling.md)。
+
 ## 后续演进
 
-仅在实际需求出现时增加 `packages/skill-manager`、`packages/tool-registry`、`packages/python-runner`、`packages/connector` 或 `packages/storage`。禁止预建空模块，保留已有符合约定的目录。
+仅在实际需求出现时增加 `packages/skill-manager`、`packages/python-runner`、`packages/connector` 或 `packages/storage`。禁止预建空模块，保留已有符合约定的目录。
 
 - Harness 负责任务生命周期、运行目录和通用结果契约校验。可复用的 Agent 状态、事件及工具执行能力通过适配层使用 Pi 提供的实现。
 - 独立管理 Skill 和 Tool。Skill 负责工程语义与业务规则，Tool 负责可复现的文件或数据操作，结果以真实工具输出和产物为依据。
-- Python 3.12 用于后续确定性工具。引入首个工具时再确定进程边界、输入输出契约、超时和失败处理。可读数据与可写运行产物分开管理。
+- Python 3.12 用于后续确定性工具。引入首个 Python 工具时再确定进程边界、输入输出契约、超时和失败处理。可读数据与可写运行产物分开管理。

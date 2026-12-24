@@ -9,7 +9,9 @@ EDAgent · Template Agent
 工程表模板智能体
 ```
 
-P0.4 支持在 Pi Agent Loop 中运行多轮 CLI 和单轮文本任务，提供离线 Mock、DeepSeek 流式问答、取消、模型超时及用量统计。自主制作工程表模板是长期目标，当前尚未接入文件解析、Excel 生成、领域 Skill 或 HTTP API。
+P0.5 在多轮 CLI 中接入 Pi 原生工具调用。Template Agent 能列出授权文件、核实基础信息并创建待处理的表模板任务。当前不解析 PDF、不生成 Excel。详见[工具调用与验收](docs/p0.5-tool-calling.md)。
+
+将允许向模型展示名称和元数据的普通文件放进 `workspace/input/`，也可用 `EDAGENT_WORKSPACE_DIR` 指定工作空间。用 `/tools` 查看工具。确认任务后检查 `workspace/tasks/<taskId>.json`。在本地配置 DeepSeek 后，`pnpm test:live:tools` 会用独立临时目录执行三轮付费验收。普通测试仅离线运行。
 
 ## 环境要求
 
@@ -60,7 +62,7 @@ pnpm dev
 | 路径 | 职责 |
 | --- | --- |
 | `apps/template-agent/` | 启动及实例组装、模型配置、系统提示词与 CLI。专属 Skill、Tool 注册、表模板业务逻辑和后续 HTTP API 归应用层 |
-| `packages/harness/` | 可复用的运行控制代码包，管理内存会话、上下文、生命周期、事件、取消、超时及统计，不包含应用身份或领域逻辑 |
+| `packages/harness/` | 可复用的运行控制代码包，管理工具注册与执行、内存会话、上下文、生命周期、事件、取消、超时及统计，不包含应用身份或领域逻辑 |
 | `packages/pi-adapter/` | 管理 Pi npm 依赖，适配 Pi Agent 及模型流，提供独立 Mock |
 | `packages/contracts/` | 定义项目自己的初始化、会话、运行结果及事件契约 |
 | `tests/` | 使用严格 TypeScript 和 Node.js 内置测试运行器验证初始化、Pi 循环及模型协议 |

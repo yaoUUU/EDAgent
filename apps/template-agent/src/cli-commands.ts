@@ -12,7 +12,9 @@ export function describe(command: string, agent: CliAgent): string {
   const { session } = agent;
   switch (command) {
     case "/help":
-      return "/help 帮助\n/status 会话状态\n/history 已完成的对话\n/usage 请求与用量\n/reset 取消并新建会话\n/cancel 取消当前请求\n/exit 取消并退出";
+      return "/tools 工具列表\n/help 帮助\n/status 会话状态\n/history 已完成的对话\n/usage 请求与用量\n/reset 取消并新建会话\n/cancel 取消当前请求\n/exit 取消并退出";
+    case "/tools":
+      return session.tools?.().map(t => t.name + "  " + t.description).join("\n") || "暂无工具。";
     case "/history":
       return session.history().map(m => `${m.role === "user" ? "你" : "EDAgent"}：${m.content}`).join("\n") || "暂无历史消息。";
     case "/status":
@@ -20,10 +22,11 @@ export function describe(command: string, agent: CliAgent): string {
       const { status, usage, lastRunId, lastMetrics, lastError, messageCount, contextTurns } = session.snapshot();
       const { tokens, coverage, requests, completed, failed, cancelled } = usage;
       const count = (key: keyof typeof tokens) => tokens[key] === undefined ? "未知"
-        : `${tokens[key]}（覆盖 ${coverage[key]}/${requests} 次请求）`;
+        : `${tokens[key]}（覆盖 ${coverage[key]}/${usage.modelRequests} 次请求）`;
       const ms = (n?: number) => n === undefined ? "未知" : n + " ms";
       const summary = [
         `请求 ${requests}，成功 ${completed}，失败 ${failed}，取消 ${cancelled}`,
+        `模型请求 ${usage.modelRequests}，工具调用 ${usage.toolCalls}（Token 覆盖按模型请求计算）`,
         `输入 Token: ${count("inputTokens")}\n输出 Token: ${count("outputTokens")}\n总 Token: ${count("totalTokens")}`,
         `缓存读 Token: ${count("cacheReadTokens")}\n缓存写 Token: ${count("cacheWriteTokens")}`,
         `最近耗时: ${ms(lastMetrics?.durationMs)}\n首 Token 延迟: ${ms(lastMetrics?.firstTokenLatencyMs)}`,

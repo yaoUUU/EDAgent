@@ -19,6 +19,7 @@
     "typecheck": "tsc -p tsconfig.typecheck.json",
     "build:tests": "pnpm run build && tsc -p tests/tsconfig.json",
     "test": "pnpm run build:tests && node --import ./tests/dist/fixtures/offline.js --test \"tests/dist/*.test.js\"",
+    "test:live:tools": "pnpm run build:tests && node --env-file-if-exists=.env --test tests/dist/live/tools.live.js",
     "test:live": "pnpm run build:tests && node --env-file-if-exists=.env --test tests/dist/live/deepseek.live.js",
     "start": "pnpm run build && node --env-file-if-exists=.env apps/template-agent/dist/index.js --cli",
     "start:mock": "pnpm run build && node --env-file-if-exists=.env apps/template-agent/dist/index.js --cli --mock",

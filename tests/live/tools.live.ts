@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import { join } from "node:path";
+import test from "node:test";
+import type { AgentEvent } from "#contracts";
+import { createTemplateSession } from "#template-config";
+import { checkPiDependencies } from "#pi-adapter";
+import { workspace } from "../fixtures/workspace.js";
+
+test("DeepSeek uses Pi tools across three turns with random files and a real pending task", async t => {
+  const { root, names, size, tasks } = await workspace(t);
+  const { session } = createTemplateSession("deepseek", { ...process.env, EDAGENT_WORKSPACE_DIR: root });
+  t.after(() => session.dispose());
+  assert.ok(checkPiDependencies().loaded);
+  const events: AgentEvent[] = [];
+  session.subscribe(event => { events.push(event); });
+  let total = 0;
+  let models = 0;
+  let calls = 0;
+  async function turn(input: string, tool: string) {
+    events.length = 0;
+    const result = await session.run(input);
+    if (result.status !== "completed") assert.fail(result.error.code);
+    assert.equal(result.provider, "deepseek");
+    assert.ok(events.every(e => e.runId === result.runId));
+    assert.equal(events.at(-1)?.type, "run.completed");
+    const starts = events.filter(e => e.type === "tool.started");
+    const ends = events.filter(e => e.type === "tool.completed");
+    assert.ok(starts.some(e => e.payload.toolName === tool), "缺少预期工具 " + tool);
+    assert.deepEqual(starts.map(e => e.payload.toolCallId), ends.map(e => e.payload.toolCallId));
+    assert.equal(starts.length, result.toolCalls);
+    assert.ok(result.modelRequests >= 2 && result.usage?.totalTokens);
+    assert.equal(result.coverage.totalTokens, result.modelRequests);
+    models += result.modelRequests;
+    calls += result.toolCalls;
+    total += result.usage.totalTokens;
+    t.diagnostic(JSON.stringify({ runId: result.runId, tool, models: result.modelRequests, tokens: result.usage.totalTokens }));
+    return result;
+  }
+  const list = await turn("帮我查看有哪些 PDF 文件。按原顺序给出完整文件名。", "list_workspace_files");
+  assert.ok(names.every(name => list.message.text.includes(name)));
+  assert.ok(list.message.text.indexOf(names[0]) < list.message.text.indexOf(names[1]));
+  const info = await turn("第二份文件有多大？请核实并用字节给出精确数字。", "get_document_info");
+  assert.ok(info.message.text.replaceAll(",", "").includes(String(size)));
+  assert.deepEqual(await readdir(tasks), []);
+  const created = await turn("使用这个文件创建一个制作15张表模板的任务。", "create_template_task");
+  const files = await readdir(tasks);
+  assert.equal(files.length, 1);
+  const task = JSON.parse(await readFile(join(tasks, files[0]), "utf8"));
+  assert.deepEqual(created.committedIds, [task.taskId]);
+  assert.equal(files[0], task.taskId + ".json");
+  assert.equal(task.sourceFileName, names[1]);
+  assert.ok(task.sourceFileId && Number.isFinite(Date.parse(task.createdAt)));
+  assert.equal(task.requestedTableCount, 15);
+  assert.equal(task.status, "pending");
+  const { usage } = session.snapshot();
+  assert.equal(usage.requests, 3);
+  assert.equal(usage.modelRequests, models);
+  assert.equal(usage.toolCalls, calls);
+  assert.equal(usage.tokens.totalTokens, total);
+})

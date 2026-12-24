@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type {
-  AgentAdapter,
+  AgentAdapter, AgentUsage, RunControl, ToolResult, ToolStatus,
   AgentEventData,
   AgentEventListener,
   AgentOutcome,
@@ -10,6 +10,20 @@ import type {
   SessionMessage,
 } from "@edagent/contracts";
 
+import { ToolRegistry } from "./tools.js";
+
+interface RuntimeOptions {
+  modelTimeoutMs?: number;
+  runTimeoutMs?: number;
+  toolTimeoutMs?: number;
+  maxToolCalls?: number;
+  registry?: ToolRegistry;
+  references?: { context(): string; settle(success: boolean): void; reset(): void };
+  sanitize?: (text: string) => string;
+}
+
+const runTimeout: AgentOutcome = { status: "failed", error: { code: "run_timeout", message: "本轮运行超时。" } };
+const limit: AgentOutcome = { status: "failed", error: { code: "tool_limit", message: "已达到本轮工具调用上限。" } };
 const cancelled: AgentOutcome = {
   status: "cancelled",
   error: { code: "cancelled", message: "已取消本次运行。" },
@@ -23,7 +37,9 @@ const runtimeFailure: AgentOutcome = {
   error: { code: "runtime_error", message: "运行时执行失败。" },
 };
 
-export function createAgentRuntime(adapter: AgentAdapter, options: { modelTimeoutMs?: number } = {}): AgentRuntime {
+export function createAgentRuntime(adapter: AgentAdapter, options: RuntimeOptions = {}): AgentRuntime {
+  const registry = options.registry ?? new ToolRegistry();
+  const defaultSession = randomUUID();
   const listeners = new Set<AgentEventListener>();
   let status: AgentStatus = "idle";
   let closing = false;
@@ -44,38 +60,105 @@ export function createAgentRuntime(adapter: AgentAdapter, options: { modelTimeou
   }
 
   async function execute(
-    runId: string, text: string, controller: AbortController, history: readonly SessionMessage[],
+    runId: string, text: string, controller: AbortController, history: readonly SessionMessage[], sessionId: string,
   ): Promise<AgentRunResult> {
     const { signal } = controller;
     const start = performance.now();
     const elapsed = () => Math.round(performance.now() - start);
     let firstTokenLatencyMs: number | undefined;
     let timer: NodeJS.Timeout | undefined;
+    const totals: Partial<Record<keyof AgentUsage, number>> = {};
+    const coverage: Partial<Record<keyof AgentUsage, number>> = {};
+    const committedIds = new Set<string>();
+    let modelRequests = 0;
+    let toolCalls = 0;
+    let call: { name: string; id: string; args: unknown; start: number; result?: ToolResult } | undefined;
+    function publish(status: ToolStatus) {
+      if (!call) return;
+      const { name, id, result, start } = call;
+      const safe = options.sanitize?.(id) ?? id;
+      emit(runId, { type: `tool.${status}`, payload: {
+        status, toolName: registry.get(name)?.name ?? "unknown",
+        toolCallId: /^[\w.:-]{1,128}$/.test(safe) ? safe : "redacted",
+        durationMs: Math.round(performance.now() - start),
+        error: result && !result.ok ? result.error : undefined,
+        committedId: result?.ok ? result.committedId : undefined,
+      } });
+    }
+    const control: RunControl = {
+      tools: registry.list(), context: options.references?.context(),
+      modelStart() {
+        signal.throwIfAborted();
+        modelRequests++;
+        if (options.modelTimeoutMs !== undefined)
+          timer = setTimeout(() => controller.abort(timedOut), options.modelTimeoutMs);
+      },
+      modelEnd(usage) {
+        clearTimeout(timer);
+        if (!usage) return;
+        for (const key of Object.keys(usage) as (keyof AgentUsage)[]) {
+          const value = usage[key];
+          if (value === undefined) continue;
+          totals[key] = (totals[key] ?? 0) + value;
+          coverage[key] = (coverage[key] ?? 0) + 1;
+        }
+      },
+      toolStart(name, id, args) {
+        if (signal.aborted) return;
+        if (toolCalls >= (options.maxToolCalls ?? 8)) return controller.abort(limit);
+        toolCalls++;
+        call = { name, id, args, start: performance.now() };
+        publish("started");
+      },
+      async execute() {
+        if (!call || signal.aborted) return { ok: false, error: "cancelled" };
+        const result = await registry.execute(call.name, call.args, {
+          runId, sessionId, toolCallId: call.id, signal,
+        }, options.toolTimeoutMs);
+        call.result = result;
+        if (result.ok && result.committedId) committedIds.add(result.committedId);
+        return result;
+      },
+      toolEnd() {
+        if (!call) return;
+        call.result ??= { ok: false, error: signal.aborted ? "cancelled" :
+          registry.get(call.name) ? "invalid_arguments" : "unknown_tool" };
+        publish(call.result.ok ? "completed" : call.result.error === "cancelled" ? "cancelled" : "failed");
+        call = undefined;
+      },
+    };
+    const deadline = setTimeout(() => controller.abort(runTimeout), options.runTimeoutMs ?? 300000);
     emit(runId, { type: "run.started", payload: { status: "running" } });
     let outcome: AgentOutcome = cancelled;
     try {
       if (!signal.aborted) {
-        // One model request per adapter invocation.
-        if (options.modelTimeoutMs !== undefined) {
-          timer = setTimeout(() => controller.abort(timedOut), options.modelTimeoutMs);
-        }
+        if (!adapter.tracksRequests) control.modelStart();
         outcome = await adapter.run(text, signal, (event) => {
           if (active?.controller !== controller || status !== "running" || signal.aborted) return;
           if (event.type === "message.delta" && event.payload.text.trim()) {
             firstTokenLatencyMs ??= elapsed();
           }
           emit(runId, event);
-        }, history);
+        }, history, control);
+        if (!adapter.tracksRequests) control.modelEnd(outcome.usage);
       }
     } catch {
       outcome = runtimeFailure;
     } finally {
+      clearTimeout(deadline);
       clearTimeout(timer);
+      control.toolEnd();
     }
 
     if (signal.aborted) {
-      const reason = signal.reason === timedOut ? timedOut : cancelled;
+      const reason = [timedOut, runTimeout, limit].find(item => item === signal.reason) ?? cancelled;
       outcome = { ...reason, usage: outcome.usage };
+    }
+    options.references?.settle(outcome.status === "completed");
+    if (Object.keys(totals).length) outcome = { ...outcome, usage: totals };
+    if (outcome.status !== "completed" && committedIds.size) {
+      outcome = { ...outcome, error: { ...outcome.error,
+        message: outcome.error.message + " 已完成写入：" + [...committedIds].join("、") } };
     }
     const metrics = { durationMs: elapsed(), firstTokenLatencyMs };
     status = outcome.status;
@@ -88,7 +171,7 @@ export function createAgentRuntime(adapter: AgentAdapter, options: { modelTimeou
           payload: outcome.error,
         });
       }
-      return { ...outcome, runId, provider: adapter.provider, model: adapter.model, metrics };
+      return { ...outcome, modelRequests, toolCalls, coverage, committedIds: [...committedIds], runId, provider: adapter.provider, model: adapter.model, metrics };
     } finally {
       active = undefined;
     }
@@ -101,14 +184,16 @@ export function createAgentRuntime(adapter: AgentAdapter, options: { modelTimeou
   }
 
   return {
-    async run(text, history = []) {
+    tools: () => registry.list(),
+    resetTools: () => options.references?.reset(),
+    async run(text, history = [], sessionId = defaultSession) {
       if (closing) throw Object.assign(new Error("The runtime is disposed."), { code: "disposed" });
       if (active) throw Object.assign(new Error("The runtime is busy."), { code: "busy" });
 
       const controller = new AbortController();
       const runId = randomUUID();
       status = "running";
-      const result = Promise.resolve().then(() => execute(runId, text, controller, history));
+      const result = Promise.resolve().then(() => execute(runId, text, controller, history, sessionId));
       active = { controller, result };
       return result;
     },
@@ -126,6 +211,7 @@ export function createAgentRuntime(adapter: AgentAdapter, options: { modelTimeou
         await active.result;
       }
       listeners.clear();
+      options.references?.reset();
       status = "disposed";
     },
   };

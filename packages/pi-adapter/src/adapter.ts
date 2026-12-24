@@ -1,4 +1,4 @@
-import { Agent, type StreamFn } from "@earendil-works/pi-agent-core";
+import { Agent, type AgentTool, type StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
 import type { AgentAdapter, AgentConfig, AgentError, AgentMessage, AgentUsage } from "@edagent/contracts";
 
@@ -63,10 +63,11 @@ function modelError(status?: number, message?: AssistantMessage): AgentError {
 export function createPiAdapter({ systemPrompt }: AgentConfig, provider: PiModelProvider): AgentAdapter {
   const { model, streamFn, createTextFilter } = provider;
   return {
+    tracksRequests: true,
     provider: model.provider,
     model: model.id,
-    async run(text, signal, emit, history = []) {
-      const filter = createTextFilter?.();
+    async run(text, signal, emit, history = [], control) {
+      let filter = createTextFilter?.();
       let httpStatus: number | undefined;
       const messages = history.map(({ role, content, createdAt: timestamp }) => {
         if (role === "user") return { role, content, timestamp };
@@ -78,14 +79,46 @@ export function createPiAdapter({ systemPrompt }: AgentConfig, provider: PiModel
           usage: { ...zero, totalTokens: 0, cost: { ...zero, total: 0 } },
         } satisfies AssistantMessage;
       });
+      const tools: AgentTool[] = control?.tools.map(spec => ({
+        ...spec, label: spec.name,
+        async execute() {
+          const result = await control.execute();
+          const json = JSON.stringify(result);
+          return { content: [{ type: "text" as const, text: createTextFilter?.()(json, true) ?? json }],
+            details: { validated: true }, isError: !result.ok };
+        },
+      })) ?? [];
       const agent = new Agent({
-        initialState: { systemPrompt, model, messages },
-        streamFn,
+        initialState: { systemPrompt: systemPrompt + (control?.context ?? ""), model, messages, tools },
+        toolExecution: "sequential",
+        // Pi validation errors include the full rejected input. Keep only safe error codes on replay.
+        transformContext: async messages => messages.map(message => {
+          if (message.role !== "toolResult" || !message.isError) return message;
+          const error = tools.some(t => t.name === message.toolName) ? "invalid_arguments" : "unknown_tool";
+          const details = message.details;
+          if (details && typeof details === "object" && "validated" in details && details.validated === true)
+            return message;
+          return { ...message, content: [{ type: "text", text: JSON.stringify({ ok: false, error }) }] };
+        }),
+        finishTurn: async () => signal.aborted ? { action: "end" } : undefined,
+        streamFn(...args) {
+          signal.throwIfAborted();
+          control?.modelStart();
+          httpStatus = undefined;
+          filter = createTextFilter?.();
+          return streamFn(...args);
+        },
         onResponse: ({ status }) => { httpStatus = status; },
       });
       let finalMessage: AssistantMessage | undefined;
       const unsubscribe = agent.subscribe((event) => {
         switch (event.type) {
+          case "tool_execution_start":
+            control?.toolStart(event.toolName, event.toolCallId, event.args);
+            break;
+          case "tool_execution_end":
+            control?.toolEnd();
+            break;
           case "message_start":
             if (event.message.role === "assistant" &&
                 event.message.stopReason !== "error" && event.message.stopReason !== "aborted") {
@@ -100,6 +133,7 @@ export function createPiAdapter({ systemPrompt }: AgentConfig, provider: PiModel
             }
             break;
           case "message_end":
+            if (event.message.role === "assistant") control?.modelEnd(toUsage(event.message.usage));
             if (event.message.role === "assistant" && event.message.stopReason === "stop") {
               const tail = filter?.("", true);
               if (tail) emit({ type: "message.delta", payload: { text: tail } });
@@ -120,7 +154,7 @@ export function createPiAdapter({ systemPrompt }: AgentConfig, provider: PiModel
         if (!signal.aborted) {
           await agent.prompt({ role: "user", content: text, timestamp: Date.now() });
         }
-        const usage = toUsage(finalMessage?.usage);
+        const usage = control ? undefined : toUsage(finalMessage?.usage);
         if (signal.aborted) {
           return { status: "cancelled", error: { code: "cancelled", message: "已取消本次运行。" }, usage };
         }

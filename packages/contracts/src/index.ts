@@ -28,7 +28,7 @@ export type AgentStatus = "idle" | "running" | "completed" | "failed" | "cancell
 export interface AgentError {
   readonly code: "config_error" | "model_auth_error" | "model_insufficient_balance"
     | "model_rate_limit" | "model_timeout" | "model_unavailable" | "model_network_error"
-    | "model_output_truncated" | "model_error" | "runtime_error" | "cancelled" | "busy" | "disposed";
+    | "model_output_truncated" | "model_error" | "run_timeout" | "tool_limit" | "runtime_error" | "cancelled" | "busy" | "disposed";
   readonly message: string;
 }
 
@@ -58,6 +58,10 @@ export type AgentRunResult = AgentOutcome & {
   readonly provider?: string;
   readonly model?: string;
   readonly metrics: AgentRunMetrics;
+  readonly modelRequests: number;
+  readonly toolCalls: number;
+  readonly coverage: Partial<Record<keyof AgentUsage, number>>;
+  readonly committedIds: readonly string[];
 };
 
 export type AgentMessageEvent =
@@ -66,6 +70,7 @@ export type AgentMessageEvent =
   | { readonly type: "message.completed"; readonly payload: AgentMessage };
 
 export type AgentEventData =
+  | ToolEvent
   | AgentMessageEvent
   | { readonly type: "run.started"; readonly payload: { readonly status: "running" } }
   | { readonly type: "run.completed"; readonly payload: AgentMessage }
@@ -80,7 +85,9 @@ export type AgentEvent = AgentEventData & {
 export type AgentEventListener = (event: AgentEvent) => void | Promise<void>;
 
 export interface AgentRuntime {
-  run(text: string, history?: readonly SessionMessage[]): Promise<AgentRunResult>;
+  run(text: string, history?: readonly SessionMessage[], sessionId?: string): Promise<AgentRunResult>;
+  tools?(): ToolSpec[];
+  resetTools?(): void;
   subscribe(listener: AgentEventListener): () => void;
   cancel(): boolean;
   getStatus(): AgentStatus;
@@ -88,6 +95,7 @@ export interface AgentRuntime {
 }
 
 export interface AgentAdapter {
+  readonly tracksRequests?: boolean;
   readonly provider?: string;
   readonly model?: string;
   run(
@@ -95,6 +103,7 @@ export interface AgentAdapter {
     signal: AbortSignal,
     emit: (event: AgentMessageEvent) => void,
     history?: readonly SessionMessage[],
+    control?: RunControl,
   ): Promise<AgentOutcome>;
 }
 
@@ -107,6 +116,8 @@ export interface SessionMessage {
 
 export interface SessionUsage {
   readonly requests: number;
+  readonly modelRequests: number;
+  readonly toolCalls: number;
   readonly completed: number;
   readonly failed: number;
   readonly cancelled: number;
@@ -125,9 +136,52 @@ export interface SessionSnapshot {
   readonly usage: SessionUsage;
 }
 
-export interface AgentSession extends Pick<AgentRuntime, "cancel" | "subscribe" | "dispose"> {
+export interface AgentSession extends Pick<AgentRuntime, "tools" | "cancel" | "subscribe" | "dispose"> {
   run(text: string): Promise<AgentRunResult>;
   snapshot(): SessionSnapshot;
   history(): readonly SessionMessage[];
   reset(): Promise<void>;
+}
+
+
+export interface ToolSpec {
+  name: string;
+  description: string;
+  parameters: {
+    type: "object";
+    properties: Record<string, { type: "string" | "integer"; minimum?: number; maximum?: number; maxLength?: number }>;
+    required: string[];
+    additionalProperties: false;
+  };
+}
+export interface ToolContext {
+  runId: string;
+  sessionId: string;
+  toolCallId: string;
+  signal: AbortSignal;
+}
+export type ToolData = Record<string, unknown>;
+export interface ToolDefinition extends ToolSpec {
+  timeoutMs?: number;
+  execute(args: ToolData, context: ToolContext): Promise<ToolData>;
+  validateResult(data: ToolData): boolean;
+  committedId?(data: ToolData): string;
+}
+export type ToolError = "unknown_tool" | "invalid_arguments" | "invalid_result" | "tool_failed"
+  | "tool_timeout" | "cancelled" | "stale_reference" | "workspace_error" | "call_conflict";
+export type ToolResult = { ok: true; data: ToolData; committedId?: string } | { ok: false; error: ToolError };
+export type ToolStatus = "started" | "completed" | "failed" | "cancelled";
+export type ToolEvent = { [S in ToolStatus]: {
+  type: `tool.${S}`;
+  payload: { toolName: string; toolCallId: string; status: ToolStatus; durationMs: number;
+    error?: ToolError; committedId?: string };
+} }[ToolStatus];
+export interface RunControl {
+  tools: ToolSpec[];
+  context?: string;
+  modelStart(): void;
+  modelEnd(usage?: AgentUsage): void;
+  toolStart(name: string, id: string, args: unknown): void;
+  execute(): Promise<ToolResult>;
+  toolEnd(): void;
 }

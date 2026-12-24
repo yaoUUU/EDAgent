@@ -1,5 +1,7 @@
 import { createAgentRuntime, createAgentSession } from "@edagent/harness";
 import { createDeepSeekProvider, createMockModelProvider, createPiAdapter } from "@edagent/pi-adapter";
+import { createWorkspace } from "./workspace.js";
+export { createWorkspace } from "./workspace.js";
 import { systemPrompt } from "./system-prompt.js";
 
 export const app = { project: "EDAgent", id: "template-agent", name: "Template Agent", title: "工程表模板智能体" };
@@ -31,12 +33,28 @@ export function createTemplateAgent(mode?: ProviderMode, env: NodeJS.ProcessEnv 
   const source = provider === "mock"
     ? createMockModelProvider()
     : createDeepSeekProvider(env.DEEPSEEK_API_KEY ?? "", env.EDAGENT_MODEL?.trim());
+  const key = env.DEEPSEEK_API_KEY?.trim();
+  const sanitize = (text: string) => {
+    const safe = text.replace(/(?:authorization|x-api-key)\s*:[^\r\n]*/gi, "[已隐藏]");
+    return key ? safe.replaceAll(key, "[已隐藏]") : safe;
+  };
+  function positive(name: string, fallback: number) {
+    const raw = env[name]?.trim() ?? String(fallback);
+    if (!/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > 2147483647) configError(name + " 必须为正整数且不超过 2147483647。");
+    return Number(raw);
+  }
+  const workspace = createWorkspace(env.EDAGENT_WORKSPACE_DIR?.trim() || "workspace",
+    positive("EDAGENT_MAX_TABLES", 100), sanitize);
   const adapter = createPiAdapter({ systemPrompt }, source);
   return {
     provider,
     model: source.model.id,
     modelTimeoutMs,
-    runtime: createAgentRuntime(adapter, { modelTimeoutMs }),
+    runtime: createAgentRuntime(adapter, { modelTimeoutMs, ...workspace, sanitize,
+      runTimeoutMs: positive("EDAGENT_RUN_TIMEOUT_MS", 300000),
+      toolTimeoutMs: positive("EDAGENT_TOOL_TIMEOUT_MS", 10000),
+      maxToolCalls: positive("EDAGENT_MAX_TOOL_CALLS", 8),
+    }),
   };
 }
 

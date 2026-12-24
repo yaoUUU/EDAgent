@@ -10,8 +10,23 @@ export async function runCli(agent: CliAgent, input: Readable = process.stdin, o
   let resetting = false;
   let closing = false;
   let streamed = false;
+  let afterTool = false;
   const unsubscribe = session.subscribe(event => {
+    if (event.type === "tool.started" || event.type === "tool.completed" ||
+        event.type === "tool.failed" || event.type === "tool.cancelled") {
+      const { toolName, status, error, committedId } = event.payload;
+      const labels: Record<string, string> = {
+        list_workspace_files: "查看工作空间文件", get_document_info: "获取文件信息", create_template_task: "创建待处理任务",
+      };
+      const state = { started: "正在", completed: "已完成", failed: "失败", cancelled: "已取消" }[status];
+      write("\n[工具] " + state + " " + (labels[toolName] ?? toolName) + (error ? " " + error : "") +
+        (committedId ? " 已写入 " + committedId : "") + "\n");
+      streamed = false;
+      afterTool = true;
+    }
     if (!closing && !resetting && event.type === "message.delta") {
+      if (afterTool) write("\nEDAgent > ");
+      afterTool = false;
       streamed = true;
       write(event.payload.text);
     }
@@ -23,13 +38,14 @@ export async function runCli(agent: CliAgent, input: Readable = process.stdin, o
 
   async function submit(text: string) {
     running = true;
+    afterTool = false;
     streamed = false;
     write("\nEDAgent > ");
     try {
       const result = await session.run(text);
       if (closing || resetting) return;
       if (result.status !== "completed") write(`\n${result.error.code}: ${result.error.message}`);
-      else if (!streamed) write(result.message.text);
+      else if (!streamed) write((afterTool ? "\nEDAgent > " : "") + result.message.text);
       write("\n");
     } catch (error) {
       write(error instanceof Error && "code" in error && error.code === "invalid_input"
@@ -97,8 +113,8 @@ export async function runCli(agent: CliAgent, input: Readable = process.stdin, o
     rl.off("error", inputError);
     rl.close();
     input.destroy();
-    unsubscribe();
     await session.dispose();
+    unsubscribe();
     write("\n已退出。\n");
   }
 }

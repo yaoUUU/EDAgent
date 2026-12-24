@@ -18,3 +18,5 @@ export function initialize(
   };
 }
 export { createAgentSession } from "./session.js";
+export { ToolRegistry, ToolFailure } from "./tools.js";
+export type { ToolContext, ToolData, ToolDefinition } from "@edagent/contracts";

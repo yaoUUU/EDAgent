@@ -8,8 +8,9 @@ import {
 } from "@earendil-works/pi-ai";
 import type { PiModelProvider } from "./adapter.js";
 
-export type MockModelStep = { readonly delayMs?: number } & (
+export type MockModelStep = { readonly delayMs?: number; readonly tokens?: number } & (
   | { readonly chunks: readonly string[] }
+  | { readonly calls: { id: string; name: string; arguments: Record<string, string | number | boolean | null> }[] }
   | { readonly error: string }
 );
 
@@ -42,7 +43,7 @@ async function produce(
     provider: model.provider,
     model: model.id,
     stopReason,
-    usage: { ...cost, totalTokens: 0, cost: { ...cost, total: 0 } },
+    usage: { ...cost, input: step.tokens ?? 0, totalTokens: step.tokens ?? 0, cost: { ...cost, total: 0 } },
     timestamp,
   });
   const wait = async () => {
@@ -55,6 +56,12 @@ async function produce(
     if ("error" in step) throw new Error(step.error);
 
     stream.push({ type: "start", partial: message("pending") });
+    if ("calls" in step) {
+      const reply = message("toolUse");
+      reply.content = step.calls.map(call => ({ type: "toolCall", ...call }));
+      stream.push({ type: "done", reason: "toolUse", message: reply });
+      return;
+    }
     stream.push({ type: "text_start", contentIndex: 0, partial: message("pending") });
     for (const delta of step.chunks) {
       await wait();
