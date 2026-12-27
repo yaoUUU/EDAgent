@@ -3,6 +3,8 @@
   "compilerOptions": {
     "noEmit": true,
     "paths": {
+      "#python-runner": ["./packages/python-runner/src/index.ts"],
+      "@edagent/python-runner": ["./packages/python-runner/src/index.ts"],
       "#contracts": ["./packages/contracts/src/index.ts"],
       "#harness": ["./packages/harness/src/index.ts"],
       "#pi-adapter": ["./packages/pi-adapter/src/index.ts"],

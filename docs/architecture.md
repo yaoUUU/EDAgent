@@ -40,6 +40,7 @@ EDAgent（Engineering Documents Agent）是整个工程资料智能体项目的�
 graph TD
     Template["apps/template-agent"] --> Harness["packages/harness"]
     Template --> Adapter["packages/pi-adapter"]
+    Template --> Runner["packages/python-runner"]
     Harness --> Contracts["packages/contracts"]
     Adapter --> Contracts
     Adapter --> Core["@earendil-works/pi-agent-core"]
@@ -63,10 +64,14 @@ Pi 适配层使用官方 npm 包公开导出的 `Agent` 和 `createModels`，分
 
 Pi Adapter 将描述映射成 AgentTool，使用 Pi 的串行执行模式。Pi 负责生成工具消息、参数校验、调度及继续请求模型。Harness 复核原始参数、约束次数与结果，应用只处理受限的文件元数据和任务创建。详见 [P0.5](p0.5-tool-calling.md)。
 
+## P0.6 受控文档检查
+
+应用层在 `src/tools/` 注册 inspect_document，在 `python/` 维护受信业务脚本。工作空间按会话引用授权，只传递已核实的只读句柄。共享 Python Runner 独立管理进程、输入输出上限及 JSON 协议。Harness 对声明 awaitCleanup 的工具等待底层清理完成。Pi 仍负责串行工具循环。详见 [P0.6](p0.6-python-runner.md)。
+
 ## 后续演进
 
-仅在实际需求出现时增加 `packages/skill-manager`、`packages/python-runner`、`packages/connector` 或 `packages/storage`。禁止预建空模块，保留已有符合约定的目录。
+仅在实际需求出现时增加 `packages/skill-manager`、`packages/connector` 或 `packages/storage`。禁止预建空模块，保留已有符合约定的目录。
 
 - Harness 负责任务生命周期、运行目录和通用结果契约校验。可复用的 Agent 状态、事件及工具执行能力通过适配层使用 Pi 提供的实现。
 - 独立管理 Skill 和 Tool。Skill 负责工程语义与业务规则，Tool 负责可复现的文件或数据操作，结果以真实工具输出和产物为依据。
-- Python 3.12 用于后续确定性工具。引入首个 Python 工具时再确定进程边界、输入输出契约、超时和失败处理。可读数据与可写运行产物分开管理。
+- 确定性 Python 工具要求 3.11 及以上版本。可读数据与可写运行产物分开管理。

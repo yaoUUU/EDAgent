@@ -28,9 +28,13 @@
 
 支持内存会话、结构化历史消息、轮数与字符预算、本地命令、取消、重置及累计用量。离线运行 `pnpm start:mock`，在线测试另行手动执行。见[会话与 CLI 验收](p0.4-session-cli.md)。
 
-## P0.5 工具调用（当前）
+## P0.5 工具调用
 
 通过 Pi 原生循环列出工作空间文件、核实文件信息并创建 pending 任务。应用注册工具，Harness 管理超时、调用上限、事件与统计。通过离线测试和独立的 DeepSeek 三轮测试验证。见[工具调用与验收](p0.5-tool-calling.md)。
+
+## P0.6 Python Runner 与受控文档工具执行（当前）
+
+通过原生工具调用读取已授权的文件句柄，流式计算 SHA-256 并检查 PDF 文件头。独立验证进程退出、取消、超时和 JSON 协议。离线运行 `pnpm python:check`、`pnpm test:python`，付费验证单独运行 `pnpm test:live:python`。见[环境与验收](p0.6-python-runner.md)。
 
 ## 后续能力
 

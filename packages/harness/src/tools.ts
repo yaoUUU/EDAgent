@@ -58,7 +58,7 @@ export class ToolRegistry {
       if (signal.aborted) return stopped();
       const pending = tool.execute(args, { ...context, signal });
       // A writer must settle before we can report whether publication happened.
-      const data = tool.committedId ? await pending : await Promise.race([pending, aborted]);
+      const data = tool.committedId || tool.awaitCleanup ? await pending : await Promise.race([pending, aborted]);
       if (signal.aborted && !tool.committedId) return stopped();
       if (!record(data) || !tool.validateResult(data)) return { ok: false, error: "invalid_result" };
       const json = JSON.stringify(data, (_, v: unknown) => {
@@ -69,6 +69,7 @@ export class ToolRegistry {
       if (json.length > 32768) return { ok: false, error: "invalid_result" };
       return { ok: true, data: JSON.parse(json), committedId: tool.committedId?.(data) };
     } catch (error) {
+      if (error instanceof ToolFailure && error.code === "cleanup_failed") return { ok: false, error: error.code };
       return signal.aborted ? stopped() : { ok: false, error: error instanceof ToolFailure ? error.code : "tool_failed" };
     } finally {
       context.signal.removeEventListener("abort", forward);

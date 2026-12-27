@@ -181,6 +181,9 @@ importers:
       '@edagent/pi-adapter':
         specifier: workspace:*
         version: link:../../packages/pi-adapter
+      '@edagent/python-runner':
+        specifier: workspace:*
+        version: link:../../packages/python-runner
 
   packages/contracts: {}
 
@@ -201,6 +204,8 @@ importers:
       '@edagent/contracts':
         specifier: workspace:*
         version: link:../contracts
+
+  packages/python-runner: {}
 
 packages:
 

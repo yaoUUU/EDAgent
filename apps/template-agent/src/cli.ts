@@ -16,6 +16,7 @@ export async function runCli(agent: CliAgent, input: Readable = process.stdin, o
         event.type === "tool.failed" || event.type === "tool.cancelled") {
       const { toolName, status, error, committedId } = event.payload;
       const labels: Record<string, string> = {
+        inspect_document: "计算 SHA-256 并检查 PDF 文件头",
         list_workspace_files: "查看工作空间文件", get_document_info: "获取文件信息", create_template_task: "创建待处理任务",
       };
       const state = { started: "正在", completed: "已完成", failed: "失败", cancelled: "已取消" }[status];

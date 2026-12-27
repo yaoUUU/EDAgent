@@ -44,7 +44,7 @@ export function createTemplateAgent(mode?: ProviderMode, env: NodeJS.ProcessEnv 
     return Number(raw);
   }
   const workspace = createWorkspace(env.EDAGENT_WORKSPACE_DIR?.trim() || "workspace",
-    positive("EDAGENT_MAX_TABLES", 100), sanitize);
+    positive("EDAGENT_MAX_TABLES", 100), sanitize, env.EDAGENT_PYTHON_EXECUTABLE);
   const adapter = createPiAdapter({ systemPrompt }, source);
   return {
     provider,

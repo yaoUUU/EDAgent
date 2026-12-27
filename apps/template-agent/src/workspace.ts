@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import type { BigIntStats } from "node:fs";
+import { inspectionTool } from "./tools/inspect-document.js";
 import { linkSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { access, constants, lstat, open, opendir, unlink } from "node:fs/promises";
 import { extname, join, relative, resolve } from "node:path";
@@ -27,7 +29,12 @@ function schema(properties: ToolDefinition["parameters"]["properties"], ...requi
   return { type: "object", properties, required, additionalProperties: false };
 }
 
-export function createWorkspace(directory: string, maxTables: number, sanitize: (text: string) => string) {
+function fingerprint(stat: BigIntStats) {
+  return [stat.dev, stat.ino, stat.birthtimeNs, stat.ctimeNs, stat.mtimeNs, stat.size].join("/");
+}
+
+export function createWorkspace(directory: string, maxTables: number, sanitize: (text: string) => string,
+  executable = process.env.EDAGENT_PYTHON_EXECUTABLE) {
   const root = resolve(directory);
   const registry = new ToolRegistry();
   let saved: Snapshot = { files: [] };
@@ -59,7 +66,7 @@ export function createWorkspace(directory: string, maxTables: number, sanitize: 
       throw new ToolFailure("stale_reference");
     return { fileId, name, size: Number(stat.size), extension: extname(name).slice(1).toLowerCase(),
       modifiedAt: stat.mtime.toISOString(),
-      fingerprint: [stat.dev, stat.ino, stat.birthtimeNs, stat.ctimeNs, stat.mtimeNs, stat.size].join("/") };
+      fingerprint: fingerprint(stat) };
   }
 
   async function lookup(id: unknown) {
@@ -182,6 +189,37 @@ export function createWorkspace(directory: string, maxTables: number, sanitize: 
       typeof data.sourceFileId === "string" && Number.isSafeInteger(data.requestedTableCount),
     committedId: data => String(data.taskId),
   });
+
+  registry.register(inspectionTool(executable, schema({ fileId: idField }, "fileId"), async (id, signal, read) => {
+    const entry = await lookup(id);
+    if (entry.size > 256 * 1024 * 1024) throw new ToolFailure("file_too_large");
+    signal.throwIfAborted();
+    const handle = await open(join(folder("input"), entry.name),
+      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    async function verify() {
+      const stat = await handle.stat({ bigint: true });
+      if (!stat.isFile() || stat.nlink !== 1n || fingerprint(stat) !== entry.fingerprint)
+        throw new ToolFailure("stale_reference");
+      await lookup(id);
+      signal.throwIfAborted();
+    }
+    let result;
+    try {
+      await verify();
+      try {
+        result = await read(handle.fd, entry.size);
+      } catch (e) {
+        if (!signal.aborted && !(e instanceof ToolFailure && e.code === "cleanup_failed")) await verify();
+        throw e;
+      }
+      await verify();
+    } finally {
+      try { await handle.close(); } catch { throw new ToolFailure("cleanup_failed"); }
+    }
+    signal.throwIfAborted();
+    current = { ...current, selected: entry.fileId };
+    return { ...result, fileId: entry.fileId, fileName: entry.name, extension: entry.extension };
+  }));
 
   return { registry, references: {
     context() {

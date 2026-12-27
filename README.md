@@ -9,7 +9,7 @@ EDAgent · Template Agent
 工程表模板智能体
 ```
 
-P0.5 在多轮 CLI 中接入 Pi 原生工具调用。Template Agent 能列出授权文件、核实基础信息并创建待处理的表模板任务。当前不解析 PDF、不生成 Excel。详见[工具调用与验收](docs/p0.5-tool-calling.md)。
+P0.6 沿用 [Pi 原生工具调用](docs/p0.5-tool-calling.md)，增加 [Python Runner 与文档检查](docs/p0.6-python-runner.md)。Template Agent 能列出授权文件、核实元数据、计算 SHA-256、检查 PDF 文件头并创建待处理任务。文件头不能证明 PDF 完整有效。当前不解析页面、不生成 Excel。
 
 将允许向模型展示名称和元数据的普通文件放进 `workspace/input/`，也可用 `EDAGENT_WORKSPACE_DIR` 指定工作空间。用 `/tools` 查看工具。确认任务后检查 `workspace/tasks/<taskId>.json`。在本地配置 DeepSeek 后，`pnpm test:live:tools` 会用独立临时目录执行三轮付费验收。普通测试仅离线运行。
 
@@ -20,7 +20,9 @@ P0.5 在多轮 CLI 中接入 Pi 原生工具调用。Template Agent 能列出授
 | Node.js | `>=22.19.0`，与所选 Pi npm 包一致 |
 | pnpm | `12.4.2`，由根 `package.json` 锁定 |
 | Git | 用于版本管理 |
-| Python | 后续工具开发使用 3.12，当前命令只需 Node.js 和 pnpm |
+| Python | 文档检查及专项测试要求 CPython 3.11+，仅用标准库。缺少 Python 仍可使用原有三个工具 |
+
+首次使用时在根目录运行 `py -3 -m venv --without-pip .venv`（Windows）或 `python3 -m venv --without-pip .venv`（Linux）。可用 `EDAGENT_PYTHON_EXECUTABLE` 显式指定解释器。检查结果中的文件名、字节数、摘要和类型特征会提供给模型。独立付费验收命令为 `pnpm test:live:python`。
 
 ## 多轮对话
 
@@ -45,6 +47,8 @@ pnpm install
 pnpm build
 pnpm typecheck
 pnpm test
+pnpm python:check
+pnpm test:python
 pnpm dev
 ```
 
@@ -65,6 +69,7 @@ pnpm dev
 | `packages/harness/` | 可复用的运行控制代码包，管理工具注册与执行、内存会话、上下文、生命周期、事件、取消、超时及统计，不包含应用身份或领域逻辑 |
 | `packages/pi-adapter/` | 管理 Pi npm 依赖，适配 Pi Agent 及模型流，提供独立 Mock |
 | `packages/contracts/` | 定义项目自己的初始化、会话、运行结果及事件契约 |
+| `packages/python-runner/` | 运行预注册脚本，校验 JSON 协议，管理子进程退出及管道 |
 | `tests/` | 使用严格 TypeScript 和 Node.js 内置测试运行器验证初始化、Pi 循环及模型协议 |
 | `docs/` | [架构](docs/architecture.md)与[开发路线图](docs/development-roadmap.md) |
 

@@ -72,6 +72,7 @@ export function createAgentRuntime(adapter: AgentAdapter, options: RuntimeOption
     const committedIds = new Set<string>();
     let modelRequests = 0;
     let toolCalls = 0;
+    let cleanupFailed = false;
     let call: { name: string; id: string; args: unknown; start: number; result?: ToolResult } | undefined;
     function publish(status: ToolStatus) {
       if (!call) return;
@@ -116,6 +117,10 @@ export function createAgentRuntime(adapter: AgentAdapter, options: RuntimeOption
           runId, sessionId, toolCallId: call.id, signal,
         }, options.toolTimeoutMs);
         call.result = result;
+        if (!result.ok && result.error === "cleanup_failed") {
+          cleanupFailed = true;
+          controller.abort();
+        }
         if (result.ok && result.committedId) committedIds.add(result.committedId);
         return result;
       },
@@ -154,6 +159,8 @@ export function createAgentRuntime(adapter: AgentAdapter, options: RuntimeOption
       const reason = [timedOut, runTimeout, limit].find(item => item === signal.reason) ?? cancelled;
       outcome = { ...reason, usage: outcome.usage };
     }
+    if (cleanupFailed) outcome = { status: "failed", usage: outcome.usage,
+      error: { code: "cleanup_failed", message: "未能确认工具资源已释放，请检查本地运行状态。" } };
     options.references?.settle(outcome.status === "completed");
     if (Object.keys(totals).length) outcome = { ...outcome, usage: totals };
     if (outcome.status !== "completed" && committedIds.size) {
