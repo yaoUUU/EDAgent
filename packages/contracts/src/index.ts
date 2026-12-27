@@ -149,7 +149,9 @@ export interface ToolSpec {
   description: string;
   parameters: {
     type: "object";
-    properties: Record<string, { type: "string" | "integer"; minimum?: number; maximum?: number; maxLength?: number }>;
+    properties: Record<string,
+      | { type: "string"; maxLength?: number; enum?: readonly string[] }
+      | { type: "integer"; minimum?: number; maximum?: number }>;
     required: string[];
     additionalProperties: false;
   };
@@ -166,7 +168,7 @@ export interface ToolDefinition extends ToolSpec {
   awaitCleanup?: boolean;
   timeoutMs?: number;
   execute(args: ToolData, context: ToolContext): Promise<ToolData>;
-  validateResult(data: ToolData): boolean;
+  validateResult(data: ToolData, args: ToolData): boolean;
   committedId?(data: ToolData): string;
 }
 export type ToolError = "unknown_tool" | "invalid_arguments" | "invalid_result" | "tool_failed"

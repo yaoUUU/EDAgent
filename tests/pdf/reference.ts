@@ -113,7 +113,7 @@ for (const { base, name, hash, focus } of samples) test("Lab " + tag + " " + nam
   const total = ref.pages.reduce((n, p) => n + p.tables.length, 0);
   assert.equal(ref.sha256, hash);
   assert.equal(ref.pages.length, ref.total);
-  if (base === second) assert.deepEqual([ref.total, total], [201, 213]);
+  assert.deepEqual([ref.total, total], base === first ? [49, 30] : [201, 213]);
 
   const { registry } = createWorkspace(root, 20, text => text);
   const ctx = { sessionId: randomUUID(), runId: randomUUID(), signal: new AbortController().signal };

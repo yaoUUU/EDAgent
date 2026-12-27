@@ -95,15 +95,33 @@ test("DeepSeek opens and scans a synthetic PDF, then reads two pages from one ar
     assert.equal(query.data.text, saved.text);
     assert.ok(query.run.message.text.includes(codes[page - 1]));
     if (page === 2) {
+      assert.equal(query.data.mode, "all");
       assert.equal(query.run.message.text.match(/4 格/g)?.length, 2);
     } else {
+      assert.equal(query.data.mode, "text");
+      assert.ok(!("candidateTables" in query.data) && !("candidateTableCount" in query.data));
       assert.equal(query.run.message.text, saved.text);
       assert.equal(session.history().at(-1)?.content, saved.text);
       assert.deepEqual(events.flatMap(e => e.type === "message.delta" ? [e.payload.text] : []), [saved.text]);
     }
   }
+  const count = await turn("只告诉我第2页的表格数量。", ["get_pdf_page"]);
+  assert.equal(count.data.mode, "summary");
+  assert.ok(!("text" in count.data) && !("candidateTables" in count.data));
+  assert.match(count.run.message.text, /2 个候选网格片段.*工程业务表格/);
+  const grids = await turn("只看第2页网格，不要返回正文，candidateLimit=1", ["get_pdf_page"]);
+  assert.equal(grids.data.mode, "tables");
+  assert.ok(!("text" in grids.data));
+  assert.equal(grids.data.nextCandidateOffset, 1);
+  const next = await turn("继续查看剩余候选网格", ["get_pdf_page"]);
+  assert.equal(next.data.mode, "tables");
+  assert.equal(next.data.candidateOffset, 1);
+  assert.equal(next.data.nextCandidateOffset, null);
+  assert.ok(!("text" in next.data));
+  assert.ok(Array.isArray(grids.data.candidateTables) && Array.isArray(next.data.candidateTables));
+  assert.deepEqual([...grids.data.candidateTables, ...next.data.candidateTables].map(c => c.candidateIndex), [0, 1]);
   assert.equal(python.mock.calls.length, after);
   const { usage } = session.snapshot();
   assert.deepEqual([usage.requests, usage.modelRequests, usage.toolCalls, usage.tokens.totalTokens],
-    [4, requests, calls, tokens]);
+    [7, requests, calls, tokens]);
 });

@@ -61,7 +61,7 @@ export interface Candidate {
   cellCount: number;
 }
 
-function candidate(value: unknown, page: number, index: number): value is Candidate {
+export function candidate(value: unknown, page: number, index: number): value is Candidate {
   if (!object(value) || !exact(value, ["candidateId", "physicalPage", "candidateIndex", "boundingBox", "cellCount"]))
     return false;
   const box = value.boundingBox;

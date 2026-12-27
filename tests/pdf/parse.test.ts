@@ -39,7 +39,7 @@ async function sample(t: TestContext, bytes: Buffer, options: { oversized?: bool
   assert.ok(Array.isArray(files));
   assert.equal(files[0].name, names[0]);
   const fileId: string = files[0].fileId;
-  return { root, fileId, fileName: names[0], run, success,
+  return { root, fileId, fileName: names[0], registry, run, success,
     inspect: () => success("inspect_pdf", { fileId }),
     scan: (range: ToolData = {}) => success("scan_pdf", { fileId, ...range }),
     page: (artifactId: unknown, page: number, range: ToolData = {}) =>
@@ -230,6 +230,9 @@ test("broken compressed content and excessive edge counts are explicit page fail
     const item = await page(result.artifactId, number);
     assert.equal(item.status, "failed");
     assert.deepEqual(item.warnings, [reason]);
+    const summary = await page(result.artifactId, number, { mode: "summary" });
+    assert.deepEqual(summary, { mode: "summary", artifactId: result.artifactId, physicalPage: number,
+      status: "failed", warnings: [reason] });
   }
 });
 
@@ -250,6 +253,59 @@ test("a corrupt content stream fails only its page and never yields a complete s
   assert.equal((await page(artifactId, 3)).text, "third");
   assert.deepEqual(await run("scan_pdf", { fileId, startPage: 2, endPage: 2 }), { ok: false, error: "pdf_parse_failed" });
   assert.deepEqual(await readdir(join(root, "artifacts")), [artifactId]);
+});
+
+test("get_pdf_page projects exactly the requested fields before returning a ToolResult", async t => {
+  const { scan, page } = await sample(t, pdf({ text: "检查记录", grids: 3 }));
+  const { artifactId } = await scan();
+  const source = { artifactId, physicalPage: 1, status: "completed", warnings: [] };
+  const dimensions = { width: 612, height: 792, rotation: 0 };
+  const counts = { candidateTableCount: 3 };
+  const text = { text: "查记", hasText: true, offset: 1, textLength: 4, truncated: true, nextOffset: 3, redacted: false };
+  const tables = { ...counts, edgeCount: 18, candidateOffset: 1, candidatesTruncated: true, nextCandidateOffset: 2,
+    candidateTables: [{ candidateId: "p1-t1", candidateIndex: 1, physicalPage: 1,
+      boundingBox: [146, 96, 226, 132], cellCount: 4 }] };
+  const letters = { offset: 1, limit: 2 };
+  const grids = { candidateOffset: 1, candidateLimit: 1 };
+  assert.deepEqual(await page(artifactId, 1, { mode: "summary" }),
+    { ...source, mode: "summary", ...dimensions, ...counts });
+  assert.deepEqual(await page(artifactId, 1, { mode: "text", ...letters }),
+    { ...source, mode: "text", ...text });
+  assert.deepEqual(await page(artifactId, 1, { mode: "tables", ...grids }),
+    { ...source, mode: "tables", ...tables });
+  const all = await page(artifactId, 1, { mode: "all", ...letters, ...grids });
+  assert.deepEqual(all, { ...source, mode: "all", ...dimensions, ...text, ...tables });
+  assert.deepEqual(await page(artifactId, 1, { ...letters, ...grids }), all);
+});
+
+test("get_pdf_page rejects unknown modes and pagination outside the chosen scope", async t => {
+  const { scan, run, page } = await sample(t, pdf("abc", { grids: 1 }));
+  const { artifactId } = await scan();
+  for (const request of [{ mode: "other" }, { mode: null }, { mode: "summary", offset: 0 },
+    { mode: "summary", candidateLimit: 1 }, { mode: "text", candidateOffset: 0 },
+    { mode: "text", candidateLimit: 1 }, { mode: "tables", offset: 0 }, { mode: "tables", limit: 1 },
+    { mode: "text", offset: "1" }, { mode: "text", limit: 0 }, { mode: "tables", candidateOffset: 1 }]) {
+    assert.deepEqual(await run("get_pdf_page", { artifactId, page: 1, ...request }),
+      { ok: false, error: "invalid_arguments" });
+  }
+  assert.deepEqual((await page(artifactId, 1, { mode: "text" })).warnings, []);
+  assert.deepEqual((await page(artifactId, 2, { mode: "tables" })).warnings, []);
+});
+
+test("get_pdf_page rejects mismatched scope, page, cursor and candidate order before delivery", async t => {
+  const { registry, scan, run, page } = await sample(t, pdf({ text: "abcd", grids: 3 }));
+  const { artifactId } = await scan();
+  const args = { artifactId, page: 1, limit: 2, candidateLimit: 2 };
+  const data = await page(artifactId, 1, args);
+  assert.ok(Array.isArray(data.candidateTables));
+  const tool = registry.get("get_pdf_page")!;
+  for (const changed of [{ artifactId: randomUUID() }, { physicalPage: 2 }, { mode: "summary" },
+    { offset: 1 }, { text: "abcd" }, { nextOffset: null }, { candidateOffset: 1 },
+    { candidateTables: [...data.candidateTables].reverse() },
+    { candidateTables: data.candidateTables.map(c => ({ ...c, text: "private" })) }, { nextCandidateOffset: null }]) {
+    tool.execute = async () => ({ ...data, ...changed });
+    assert.deepEqual(await run("get_pdf_page", args), { ok: false, error: "invalid_result" });
+  }
 });
 
 test("get_pdf_page exposes complete independent text and candidate pagination", async t => {

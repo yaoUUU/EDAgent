@@ -16,7 +16,8 @@ function valid(spec: ToolSpec, args: unknown): args is ToolData {
       if (!Object.hasOwn(properties, key)) return false;
       const field = properties[key];
       return field.type === "string"
-        ? typeof value === "string" && value.length <= (field.maxLength ?? 1024)
+        ? typeof value === "string" && value.length <= (field.maxLength ?? 1024) &&
+          (!field.enum || field.enum.includes(value))
         : typeof value === "number" && Number.isSafeInteger(value) &&
           value >= (field.minimum ?? -Infinity) && value <= (field.maximum ?? Infinity);
     });
@@ -34,6 +35,11 @@ export class ToolRegistry {
   }
 
   get(name: string) { return this.entries.get(name); }
+
+  accepts(name: string, args: unknown): args is ToolData {
+    const tool = this.get(name);
+    return !!tool && valid(tool, args);
+  }
 
   list(): ToolSpec[] {
     return [...this.entries.values()].map(({ name, description, parameters }) =>
@@ -60,7 +66,7 @@ export class ToolRegistry {
       // A writer must settle before we can report whether publication happened.
       const data = tool.committedId || tool.awaitCleanup ? await pending : await Promise.race([pending, aborted]);
       if (signal.aborted && !tool.committedId) return stopped();
-      if (!record(data) || !tool.validateResult(data)) return { ok: false, error: "invalid_result" };
+      if (!record(data) || !tool.validateResult(data, args)) return { ok: false, error: "invalid_result" };
       const json = JSON.stringify(data, (_, v: unknown) => {
         if (v === null || typeof v === "boolean" || typeof v === "string" ||
             (typeof v === "number" && Number.isFinite(v)) || record(v) || Array.isArray(v)) return v;

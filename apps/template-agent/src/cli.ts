@@ -18,7 +18,7 @@ export async function runCli(agent: CliAgent, input: Readable = process.stdin, o
       const labels: Record<string, string> = {
         inspect_document: "计算 SHA-256 并检查 PDF 文件头",
         inspect_pdf: "打开 PDF 并核对页数", scan_pdf: "扫描 PDF 并保存本地解析产物",
-        get_pdf_page: "读取指定页文字和候选网格",
+        get_pdf_page: "按指定范围读取页面",
         list_workspace_files: "查看工作空间文件", get_document_info: "获取文件信息", create_template_task: "创建待处理任务",
       };
       const state = { started: "正在", completed: "已完成", failed: "失败", cancelled: "已取消" }[status];
@@ -106,7 +106,7 @@ export async function runCli(agent: CliAgent, input: Readable = process.stdin, o
       resolve();
     }));
     write(identity(agent) + "\n\n输入 /help 查看可用命令\n" +
-      "PDF 扫描结果保存在本地，模型收到摘要。查页时，指定页的文字和候选网格可能分段提供给模型。\n\n");
+      "PDF 扫描结果保存在本地，模型收到摘要。查页时，按指定范围向模型提供统计、文字或候选网格。\n\n");
     prompt();
     await closed;
   } finally {

@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { inspectionTool, type AuthorizedRead } from "./tools/inspect-document.js";
 import { registerPdf } from "./tools/pdf.js";
+import type { PageCursor } from "./tools/pdf-page.js";
+import { allowsPage, pageIntent, type PageIntent } from "./pdf-page-intent.js";
 import { requirePage } from "./pdf-page-query.js";
 import type { Artifact } from "./tools/pdf-artifacts.js";
 import { linkSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
@@ -22,7 +24,7 @@ interface Entry {
   modifiedAt: string;
   fingerprint: string;
 }
-interface Snapshot { files: Entry[]; selected?: string; artifacts?: Artifact[]; lastPage?: number }
+interface Snapshot { files: Entry[]; selected?: string; artifacts?: Artifact[]; cursor?: PageCursor }
 
 function metadata({ fileId, name, extension, size, modifiedAt }: Entry) {
   return { fileId, name, extension, size, modifiedAt };
@@ -42,7 +44,21 @@ export function createWorkspace(directory: string, maxTables: number, sanitize: 
   const registry = new ToolRegistry();
   let saved: Snapshot = { files: [] };
   let current = saved;
+  let optionalRead: PageIntent | undefined;
   const writes = new Map<string, { signature: string; task: ToolData }>();
+
+  function select(selected: string, artifact?: Artifact, cursor?: PageCursor) {
+    const artifacts = artifact ? [artifact, ...(current.artifacts ?? []).filter(a => a !== artifact)].slice(0, 8)
+      : current.artifacts;
+    const previous = current.cursor;
+    // A scan (artifact without a read) invalidates both positions. Metadata for the same file does not.
+    if (previous?.fileId === selected) {
+      if (!artifact) cursor = previous;
+      else if (cursor && cursor.artifactId === previous.artifactId && cursor.physicalPage === previous.physicalPage)
+        cursor = { ...previous, ...cursor };
+    }
+    current = { ...current, selected, artifacts, cursor };
+  }
 
   function folder(name: "input" | "tasks" | "temp" | "output" | "artifacts") {
     try {
@@ -129,7 +145,7 @@ export function createWorkspace(directory: string, maxTables: number, sanitize: 
       const readable = await access(join(folder("input"), entry.name), constants.R_OK).then(() => true, () => false);
       await lookup(fileId);
       signal.throwIfAborted();
-      current = { ...current, selected: entry.fileId, lastPage: undefined };
+      select(entry.fileId);
       return { ...metadata(entry), readable };
     },
     validateResult: data => typeof data.readable === "boolean" && typeof data.fileId === "string" && Number.isSafeInteger(data.size),
@@ -226,33 +242,38 @@ export function createWorkspace(directory: string, maxTables: number, sanitize: 
   registry.register(inspectionTool(executable, schema({ fileId: idField }, "fileId"), async (id, signal, read) => {
     const result = await authorizedRead(id, signal, read);
     signal.throwIfAborted();
-    current = { ...current, selected: result.fileId, lastPage: undefined };
+    select(result.fileId);
     return result;
   }));
   registerPdf(registry, { executable, scanTimeoutMs, schema, idField, authorizedRead, lookup,
     parent: () => folder("artifacts"), sanitize,
+    allowsPage: args => allowsPage(optionalRead, args),
     find: (id, sessionId) => current.artifacts?.find(a => a.artifactId === id && a.sessionId === sessionId),
-    select(selected, artifact, lastPage) {
-      const artifacts = artifact ? [artifact, ...(current.artifacts ?? []).filter(a => a !== artifact)].slice(0, 8)
-        : current.artifacts;
-      current = { ...current, selected, artifacts, lastPage };
-    },
+    select,
   });
 
-  return { registry, requireTool: (input: string, sessionId: string) =>
-    requirePage(input, sessionId, saved, () => current.artifacts), references: {
+  function requireTool(input: string, sessionId: string) {
+    const intent = pageIntent(input, saved.cursor?.physicalPage);
+    if (intent?.optional) optionalRead = intent;
+    else if (intent) return requirePage(intent, sessionId, saved, () => current.artifacts);
+  }
+  return { registry, requireTool, references: {
     context() {
       if (!saved.files.length) return "";
+      const cursor = saved.cursor;
       return "\n最近成功列表按原序的 fileId（序号从1起）和最近查询的 selected：" +
         JSON.stringify({ ids: saved.files.map(f => f.fileId), selected: saved.selected,
+          cursor: cursor && { fileId: cursor.fileId, artifactId: cursor.artifactId, physicalPage: cursor.physicalPage,
+            mode: cursor.mode, nextOffset: cursor.nextOffset, nextCandidateOffset: cursor.nextCandidateOffset },
           pdf: saved.artifacts?.map(({ artifactId, fileId, requestedRange }) => ({ artifactId, fileId, requestedRange })) }) +
         (saved.artifacts?.length ? "\n以上 pdf 数组只含引用，没有正文。每次追问新的页码，即使省略文件名，也必须在本轮先调用 get_pdf_page，沿用对应 artifactId 并传入新的 page。禁止套用上一页的回答。范围外先按需扫描。" : "");
     },
     settle(success: boolean) {
       if (success) saved = current;
       current = saved;
+      optionalRead = undefined;
       writes.clear();
     },
-    reset() { current = saved = { files: [] }; writes.clear(); },
+    reset() { current = saved = { files: [] }; optionalRead = undefined; writes.clear(); },
   } };
 }

@@ -98,3 +98,28 @@ export function encryptedPdf() {
       "/CF << /StdCF << /AuthEvent /DocOpen /CFM /AESV2 /Length 16 >> >> /StmF /StdCF /StrF /StdCF >>",
   ], `/ID [${id} ${id}] /Encrypt 4 0 R`);
 }
+
+// Four glyphs map to five code points (six UTF-16 code units): 甲😀e\u0301乙.
+// The UCS-2 font in pdf() cannot represent supplementary characters.
+export function unicodePdf() {
+  const cmap = `begincmap
+1 begincodespacerange
+<00> <FF>
+endcodespacerange
+4 beginbfchar
+<41> <7532>
+<42> <D83DDE00>
+<43> <00650301>
+<44> <4E59>
+endbfchar
+endcmap`;
+  const stream = (body: string) => `<< /Length ${body.length} >>\nstream\n${body}\nendstream`;
+  return document([
+    catalog,
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    `<< ${media()} /Resources << /Font << /F 4 0 R >> >> /Contents 5 0 R >>`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>",
+    stream("BT /F 10 Tf 36 750 Td (ABCD) Tj ET"),
+    stream(cmap),
+  ]);
+}

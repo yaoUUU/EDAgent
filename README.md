@@ -11,7 +11,9 @@ EDAgent · Template Agent
 
 P0.7.1 在 [Pi 原生工具调用](docs/p0.5-tool-calling.md) 和 [Python Runner](docs/p0.6-python-runner.md) 上增加 [PDF 基础解析、扫描和查页](docs/p0.7.1-pdf-scan.md)。Template Agent 有七个工具，能按授权文件 ID 打开 PDF、核对页数、逐页提取文字和候选网格，跨轮查询已扫描的物理页。候选片段数不能当作业务表格数。当前未实现 OCR、跨页归并、业务分类或 Excel 生成。
 
-将允许处理的普通文件放进 `workspace/input/`，也可用 `EDAGENT_WORKSPACE_DIR` 指定独立工作空间。用 `/tools` 查看工具，任务写入 `workspace/tasks/`，解析产物写入 `workspace/artifacts/`。模型能看到文件名、元数据和检查或扫描摘要。**查页时，模型还会收到该页选取的文字和候选网格**。使用外部模型前请确认有权发送相应内容。`/reset` 撤销引用，本地文件保留。
+P0.7.1.1 支持按统计、文字、候选网格或两者查页。例句有“只告诉我第 1 页的表格数量”“只看第 2 页文字，忽略表格”“继续查看剩余候选网格”。[读取范围和分页规则](docs/p0.7.1-pdf-scan.md#查页范围和续读)适用于模型主动查页和应用补读。
+
+将允许处理的普通文件放进 `workspace/input/`，也可用 `EDAGENT_WORKSPACE_DIR` 指定独立工作空间。用 `/tools` 查看工具，任务写入 `workspace/tasks/`，解析产物写入 `workspace/artifacts/`。模型能看到文件名、元数据和检查或扫描摘要。查页时，模型可以收到所选范围的结果。使用外部模型前请确认有权发送相应内容和成功问答历史。`/reset` 撤销引用，本地文件保留。
 
 ## 环境要求
 

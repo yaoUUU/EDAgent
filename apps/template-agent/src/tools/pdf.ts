@@ -3,6 +3,7 @@ import { ToolFailure, type ToolData, type ToolDefinition, type ToolRegistry } fr
 import { PythonError, PythonRunner } from "@edagent/python-runner";
 import type { AuthorizedRead } from "./inspect-document.js";
 import { publishScan, readPage, type Artifact } from "./pdf-artifacts.js";
+import { matchesPage, pageModes, pageRequest, projectPage, tableLimit, textLimit, type PageCursor } from "./pdf-page.js";
 import { maxPages, parseHeader } from "./pdf-protocol.js";
 
 type Parameters = ToolDefinition["parameters"];
@@ -15,8 +16,9 @@ interface Access {
   lookup(id: string): Promise<unknown>;
   parent(): string;
   sanitize(text: string): string;
+  allowsPage(args: ToolData): boolean;
   find(id: unknown, sessionId: string): Artifact | undefined;
-  select(fileId: string, artifact?: Artifact, page?: number): void;
+  select(fileId: string, artifact?: Artifact, cursor?: PageCursor): void;
 }
 
 export function registerPdf(registry: ToolRegistry, access: Access) {
@@ -72,38 +74,29 @@ export function registerPdf(registry: ToolRegistry, access: Access) {
     validateResult: d => typeof d.artifactId === "string" && (d.status === "completed" || d.status === "partial"),
   });
 
-  const textLimit = 4000;
-  const tableLimit = 20;
   registry.register({
     name: "get_pdf_page", awaitCleanup: true,
-    description: "读取已扫描的一个物理页并向模型返回正文、候选网格。文字 offset/limit、候选 candidateOffset/candidateLimit 从偏移 0 分页。",
-    parameters: schema({ artifactId: idField, page: physical,
+    description: "读取已扫描的一个物理页。指定 mode 为 summary（候选数量）、text（文字）、tables（候选网格）或 all（两者，默认）。" +
+      "仅传所选范围的分页参数。文字 offset/limit 按 Unicode 码点计，候选 candidateOffset/candidateLimit 按片段计，偏移从 0 起。",
+    parameters: schema({ artifactId: idField, page: physical, mode: { type: "string", enum: pageModes },
       offset: { type: "integer", minimum: 0, maximum: 200000 }, limit: { type: "integer", minimum: 1, maximum: textLimit },
       candidateOffset: { type: "integer", minimum: 0, maximum: 1000 },
       candidateLimit: { type: "integer", minimum: 1, maximum: tableLimit } }, "artifactId", "page"),
     async execute(args, { sessionId, signal }) {
+      const request = pageRequest(args);
+      if (!request || !access.allowsPage(args)) throw new ToolFailure("invalid_arguments");
       const artifact = access.find(args.artifactId, sessionId);
       if (!artifact) throw new ToolFailure("stale_reference");
       await access.lookup(artifact.fileId);
       const page = await readPage(access.parent, artifact, Number(args.page), signal);
       await access.lookup(artifact.fileId);
       signal.throwIfAborted();
-      const safe = access.sanitize(page.text);
-      const chars = Array.from(safe);
-      const offset = Number(args.offset ?? 0);
-      const candidateOffset = Number(args.candidateOffset ?? 0);
-      if (offset > chars.length || candidateOffset > page.candidateTableCount) throw new ToolFailure("invalid_arguments");
-      const end = offset + Number(args.limit ?? textLimit);
-      const last = candidateOffset + Number(args.candidateLimit ?? tableLimit);
-      access.select(artifact.fileId, artifact, page.physicalPage);
-      return { ...page, artifactId: artifact.artifactId, text: chars.slice(offset, end).join(""),
-        redacted: safe !== page.text, offset, textLength: chars.length, truncated: end < chars.length,
-        nextOffset: end < chars.length ? end : null,
-        candidateTables: page.candidateTables.slice(candidateOffset, last), candidateOffset,
-        candidatesTruncated: last < page.candidateTableCount,
-        nextCandidateOffset: last < page.candidateTableCount ? last : null };
+      const cursor: PageCursor = { fileId: artifact.fileId, artifactId: artifact.artifactId,
+        physicalPage: page.physicalPage, mode: request.mode };
+      const data = projectPage(page, cursor, request, access.sanitize);
+      if (page.status === "completed") access.select(artifact.fileId, artifact, cursor);
+      return data;
     },
-    validateResult: d => typeof d.artifactId === "string" && typeof d.text === "string" &&
-      Array.isArray(d.candidateTables) && d.candidateTables.length <= tableLimit,
+    validateResult: matchesPage,
   });
 }

@@ -18,6 +18,8 @@ interface ToolTarget { name: string; args: ToolData }
 export interface RequiredTool {
   name: string;
   readonly args: ToolData | undefined;
+  /** After checking the original schema and target, constrain optional inputs for both call paths. */
+  bindArgs?(args: ToolData): ToolData;
   readonly prerequisite?: ToolTarget;
   answer(result: ToolResult | undefined): AgentOutcome;
 }
@@ -131,11 +133,15 @@ export function createAgentRuntime(adapter: AgentAdapter, options: RuntimeOption
       },
       async execute() {
         if (!call || signal.aborted) return { ok: false, error: "cancelled" };
-        const { name, args } = call;
+        const { name } = call;
+        let { args } = call;
         const target = required && (name === required.name ? required : required.prerequisite);
-        if (required && (target?.name !== name || !matches(target.args, args))) {
-          call.result = { ok: false, error: "invalid_arguments" };
-          return call.result;
+        if (required) {
+          if (target?.name !== name || !matches(target.args, args) || !registry.accepts(name, args)) {
+            call.result = { ok: false, error: "invalid_arguments" };
+            return call.result;
+          }
+          if (target === required && required.bindArgs) args = required.bindArgs(args);
         }
         const result = await registry.execute(name, args, {
           runId, sessionId, toolCallId: call.id, signal,

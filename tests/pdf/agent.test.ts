@@ -7,12 +7,11 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import test, { type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import type { AgentEvent, ToolResult } from "#contracts";
-import { createAgentRuntime, createAgentSession, ToolRegistry } from "#harness";
-import { createMockModelProvider, createPiAdapter, type MockModelStep, type PiModelProvider } from "#pi-adapter";
+import { agent } from "./agent-fixture.js";
+import { ToolRegistry } from "#harness";
 import { PythonRunner } from "#python-runner";
 import { runCli } from "#template-cli";
-import { createTemplateSession, createWorkspace } from "#template-config";
+import { createTemplateSession } from "#template-config";
 import { workspace } from "../fixtures/workspace.js";
 import { heavyPdf, pdf } from "./fixtures.js";
 
@@ -30,59 +29,6 @@ test("CLI /tools lists the seven Template Agent tools without a model request", 
   assert.deepEqual(log.match(/^[a-z_]+(?=  )/gm)?.sort(), tools.sort());
   assert.equal(cli.session.snapshot().usage.modelRequests, 0);
 });
-
-function agent(t: TestContext, root: string) {
-  const steps: MockModelStep[] = [];
-  const mock = createMockModelProvider(steps);
-  const messages: Parameters<PiModelProvider["streamFn"]>[1]["messages"][] = [];
-  const adapter = createPiAdapter({ systemPrompt: "test" }, { ...mock, streamFn(model, ctx, options) {
-    messages.push(structuredClone(ctx.messages));
-    return mock.streamFn(model, ctx, options);
-  } });
-  const session = createAgentSession(createAgentRuntime(adapter, createWorkspace(root, 20, s => s)));
-  t.after(() => session.dispose());
-  const events: AgentEvent[] = [];
-  session.subscribe(event => { events.push(event); });
-
-  async function turn(input: string, name: string, args: Record<string, string | number>,
-    answer: string, expected: "completed" | "denied" | "model_failure" = "completed") {
-    const id = randomUUID();
-    const call = { id, name, arguments: args };
-    steps.push({ calls: [call], tokens: 2 }, expected === "model_failure" ?
-      { error: "failed", tokens: 3 } : { chunks: [answer], tokens: 3 });
-    const run = await session.run(input);
-    const trace = events.filter(e => e.runId === run.runId);
-    assert.equal(trace[0].type, "run.started");
-    assert.equal(trace.at(-1)?.type, expected === "model_failure" ? "run.failed" : "run.completed");
-    const toolEvents = trace.flatMap(e => "toolName" in e.payload ?
-      [[e.type, e.payload.toolName, e.payload.toolCallId]] : []);
-    assert.deepEqual(toolEvents, [["tool.started", name, id],
-      [expected === "denied" ? "tool.failed" : "tool.completed", name, id]]);
-    assert.equal(run.modelRequests, 2);
-    assert.equal(run.toolCalls, 1);
-    assert.equal(run.usage?.totalTokens, 5);
-    assert.equal(run.coverage.totalTokens, 2);
-    if (expected === "model_failure") assert.equal(run.status, "failed");
-    else {
-      assert.equal(run.status, "completed");
-      assert.equal(run.message.text, answer);
-    }
-    const request = messages.at(-2)!;
-    const prompt = String(request[0].content);
-    assert.ok(request.every(message => message.role !== "toolResult"));
-    const sent = messages.at(-1)!;
-    const assistant = sent.at(-2);
-    assert.ok(assistant?.role === "assistant");
-    assert.deepEqual(assistant.content[0], { type: "toolCall", ...call });
-    const last = sent.at(-1);
-    assert.ok(last?.role === "toolResult" && last.toolCallId === id && last.content[0].type === "text");
-    const reply: ToolResult = JSON.parse(last.content[0].text);
-    if (expected === "denied") assert.deepEqual(reply, { ok: false, error: "stale_reference" });
-    else assert.ok(reply.ok, JSON.stringify(reply));
-    return { run, prompt, data: reply.ok ? reply.data : {} };
-  }
-  return { session, turn, events, messages, steps };
-}
 
 test("Pi follows the selected PDF and published artifact across turns, rollback, isolation and reset", async t => {
   const { root, input, names } = await workspace(t);
@@ -280,7 +226,8 @@ test("a different page or artifact is rejected before dispatch and cannot satisf
     assert.ok(sent?.role === "toolResult" && sent.isError);
     assert.doesNotMatch(JSON.stringify(sent.content), /检查记录/);
   }
-  assert.deepEqual(registry.mock.calls.map(c => c.arguments[1]), [{ artifactId, page: 3 }, { artifactId, page: 3 }]);
+  const expected = { artifactId, page: 3, mode: "text", offset: 0, limit: 4000 };
+  assert.deepEqual(registry.mock.calls.map(c => c.arguments[1]), [expected, expected]);
 });
 
 test("relative pages use the last committed read; failed, cancelled and unrelated turns never trigger a recovery", async t => {
