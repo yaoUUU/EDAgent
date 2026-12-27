@@ -28,7 +28,7 @@ export type AgentStatus = "idle" | "running" | "completed" | "failed" | "cancell
 export interface AgentError {
   readonly code: "config_error" | "model_auth_error" | "model_insufficient_balance"
     | "model_rate_limit" | "model_timeout" | "model_unavailable" | "model_network_error"
-    | "model_output_truncated" | "model_error" | "run_timeout" | "tool_limit" | "runtime_error" | "cleanup_failed" | "cancelled" | "busy" | "disposed";
+    | "model_output_truncated" | "model_error" | "run_timeout" | "tool_limit" | "runtime_error" | ToolError | "busy" | "disposed";
   readonly message: string;
 }
 
@@ -173,6 +173,8 @@ export type ToolError = "unknown_tool" | "invalid_arguments" | "invalid_result" 
   | "cleanup_failed" | "file_too_large" | "python_start_failed" | "python_version" | "python_script"
   | "python_protocol" | "python_input_limit" | "python_stdout_limit" | "python_stderr_limit"
   | "python_exit" | "python_failed" | "python_timeout"
+  | "pdf_dependency_missing" | "pdf_empty" | "pdf_invalid" | "pdf_password_required"
+  | "pdf_parse_failed" | "pdf_limit" | "artifact_invalid"
   | "tool_timeout" | "cancelled" | "stale_reference" | "workspace_error" | "call_conflict";
 export type ToolResult = { ok: true; data: ToolData; committedId?: string } | { ok: false; error: ToolError };
 export type ToolStatus = "started" | "completed" | "failed" | "cancelled";

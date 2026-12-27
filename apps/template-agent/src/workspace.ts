@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { BigIntStats } from "node:fs";
-import { inspectionTool } from "./tools/inspect-document.js";
+import { inspectionTool, type AuthorizedRead } from "./tools/inspect-document.js";
+import { registerPdf } from "./tools/pdf.js";
+import { requirePage } from "./pdf-page-query.js";
+import type { Artifact } from "./tools/pdf-artifacts.js";
 import { linkSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { access, constants, lstat, open, opendir, unlink } from "node:fs/promises";
 import { extname, join, relative, resolve } from "node:path";
@@ -19,7 +22,7 @@ interface Entry {
   modifiedAt: string;
   fingerprint: string;
 }
-interface Snapshot { files: Entry[]; selected?: string }
+interface Snapshot { files: Entry[]; selected?: string; artifacts?: Artifact[]; lastPage?: number }
 
 function metadata({ fileId, name, extension, size, modifiedAt }: Entry) {
   return { fileId, name, extension, size, modifiedAt };
@@ -34,14 +37,14 @@ function fingerprint(stat: BigIntStats) {
 }
 
 export function createWorkspace(directory: string, maxTables: number, sanitize: (text: string) => string,
-  executable = process.env.EDAGENT_PYTHON_EXECUTABLE) {
+  executable = process.env.EDAGENT_PYTHON_EXECUTABLE, scanTimeoutMs = 180000) {
   const root = resolve(directory);
   const registry = new ToolRegistry();
   let saved: Snapshot = { files: [] };
   let current = saved;
   const writes = new Map<string, { signature: string; task: ToolData }>();
 
-  function folder(name: "input" | "tasks" | "temp" | "output") {
+  function folder(name: "input" | "tasks" | "temp" | "output" | "artifacts") {
     try {
       mkdirSync(root, { recursive: true });
       if (lstatSync(root).isSymbolicLink()) throw new Error();
@@ -126,7 +129,7 @@ export function createWorkspace(directory: string, maxTables: number, sanitize: 
       const readable = await access(join(folder("input"), entry.name), constants.R_OK).then(() => true, () => false);
       await lookup(fileId);
       signal.throwIfAborted();
-      current = { ...current, selected: entry.fileId };
+      current = { ...current, selected: entry.fileId, lastPage: undefined };
       return { ...metadata(entry), readable };
     },
     validateResult: data => typeof data.readable === "boolean" && typeof data.fileId === "string" && Number.isSafeInteger(data.size),
@@ -190,7 +193,7 @@ export function createWorkspace(directory: string, maxTables: number, sanitize: 
     committedId: data => String(data.taskId),
   });
 
-  registry.register(inspectionTool(executable, schema({ fileId: idField }, "fileId"), async (id, signal, read) => {
+  const authorizedRead: AuthorizedRead = async (id, signal, read) => {
     const entry = await lookup(id);
     if (entry.size > 256 * 1024 * 1024) throw new ToolFailure("file_too_large");
     signal.throwIfAborted();
@@ -217,15 +220,33 @@ export function createWorkspace(directory: string, maxTables: number, sanitize: 
       try { await handle.close(); } catch { throw new ToolFailure("cleanup_failed"); }
     }
     signal.throwIfAborted();
-    current = { ...current, selected: entry.fileId };
     return { ...result, fileId: entry.fileId, fileName: entry.name, extension: entry.extension };
-  }));
+  };
 
-  return { registry, references: {
+  registry.register(inspectionTool(executable, schema({ fileId: idField }, "fileId"), async (id, signal, read) => {
+    const result = await authorizedRead(id, signal, read);
+    signal.throwIfAborted();
+    current = { ...current, selected: result.fileId, lastPage: undefined };
+    return result;
+  }));
+  registerPdf(registry, { executable, scanTimeoutMs, schema, idField, authorizedRead, lookup,
+    parent: () => folder("artifacts"), sanitize,
+    find: (id, sessionId) => current.artifacts?.find(a => a.artifactId === id && a.sessionId === sessionId),
+    select(selected, artifact, lastPage) {
+      const artifacts = artifact ? [artifact, ...(current.artifacts ?? []).filter(a => a !== artifact)].slice(0, 8)
+        : current.artifacts;
+      current = { ...current, selected, artifacts, lastPage };
+    },
+  });
+
+  return { registry, requireTool: (input: string, sessionId: string) =>
+    requirePage(input, sessionId, saved, () => current.artifacts), references: {
     context() {
       if (!saved.files.length) return "";
       return "\n最近成功列表按原序的 fileId（序号从1起）和最近查询的 selected：" +
-        JSON.stringify({ ids: saved.files.map(f => f.fileId), selected: saved.selected });
+        JSON.stringify({ ids: saved.files.map(f => f.fileId), selected: saved.selected,
+          pdf: saved.artifacts?.map(({ artifactId, fileId, requestedRange }) => ({ artifactId, fileId, requestedRange })) }) +
+        (saved.artifacts?.length ? "\n以上 pdf 数组只含引用，没有正文。每次追问新的页码，即使省略文件名，也必须在本轮先调用 get_pdf_page，沿用对应 artifactId 并传入新的 page。禁止套用上一页的回答。范围外先按需扫描。" : "");
     },
     settle(success: boolean) {
       if (success) saved = current;

@@ -44,7 +44,8 @@ export function createTemplateAgent(mode?: ProviderMode, env: NodeJS.ProcessEnv 
     return Number(raw);
   }
   const workspace = createWorkspace(env.EDAGENT_WORKSPACE_DIR?.trim() || "workspace",
-    positive("EDAGENT_MAX_TABLES", 100), sanitize, env.EDAGENT_PYTHON_EXECUTABLE);
+    positive("EDAGENT_MAX_TABLES", 100), sanitize, env.EDAGENT_PYTHON_EXECUTABLE,
+    positive("EDAGENT_PDF_SCAN_TIMEOUT_MS", 180000));
   const adapter = createPiAdapter({ systemPrompt }, source);
   return {
     provider,

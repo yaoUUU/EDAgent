@@ -2,8 +2,9 @@ import { fileURLToPath } from "node:url";
 import { ToolFailure, type ToolData, type ToolDefinition } from "@edagent/harness";
 import { PythonError, PythonRunner } from "@edagent/python-runner";
 
-type AuthorizedRead = (id: unknown, signal: AbortSignal,
-  read: (fd: number, size: number) => Promise<ToolData>) => Promise<ToolData>;
+export type AuthorizedRead = <T extends ToolData>(id: unknown, signal: AbortSignal,
+  read: (fd: number, size: number) => Promise<T>) =>
+    Promise<T & { fileId: string; fileName: string; extension: string }>;
 
 function valid(data: ToolData) {
   return Number.isSafeInteger(data.sizeBytes) && typeof data.sha256 === "string" &&

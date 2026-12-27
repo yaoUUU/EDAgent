@@ -9,9 +9,9 @@ EDAgent · Template Agent
 工程表模板智能体
 ```
 
-P0.6 沿用 [Pi 原生工具调用](docs/p0.5-tool-calling.md)，增加 [Python Runner 与文档检查](docs/p0.6-python-runner.md)。Template Agent 能列出授权文件、核实元数据、计算 SHA-256、检查 PDF 文件头并创建待处理任务。文件头不能证明 PDF 完整有效。当前不解析页面、不生成 Excel。
+P0.7.1 在 [Pi 原生工具调用](docs/p0.5-tool-calling.md) 和 [Python Runner](docs/p0.6-python-runner.md) 上增加 [PDF 基础解析、扫描和查页](docs/p0.7.1-pdf-scan.md)。Template Agent 有七个工具，能按授权文件 ID 打开 PDF、核对页数、逐页提取文字和候选网格，跨轮查询已扫描的物理页。候选片段数不能当作业务表格数。当前未实现 OCR、跨页归并、业务分类或 Excel 生成。
 
-将允许向模型展示名称和元数据的普通文件放进 `workspace/input/`，也可用 `EDAGENT_WORKSPACE_DIR` 指定工作空间。用 `/tools` 查看工具。确认任务后检查 `workspace/tasks/<taskId>.json`。在本地配置 DeepSeek 后，`pnpm test:live:tools` 会用独立临时目录执行三轮付费验收。普通测试仅离线运行。
+将允许处理的普通文件放进 `workspace/input/`，也可用 `EDAGENT_WORKSPACE_DIR` 指定独立工作空间。用 `/tools` 查看工具，任务写入 `workspace/tasks/`，解析产物写入 `workspace/artifacts/`。模型能看到文件名、元数据和检查或扫描摘要。**查页时，模型还会收到该页选取的文字和候选网格**。使用外部模型前请确认有权发送相应内容。`/reset` 撤销引用，本地文件保留。
 
 ## 环境要求
 
@@ -20,9 +20,11 @@ P0.6 沿用 [Pi 原生工具调用](docs/p0.5-tool-calling.md)，增加 [Python 
 | Node.js | `>=22.19.0`，与所选 Pi npm 包一致 |
 | pnpm | `12.4.2`，由根 `package.json` 锁定 |
 | Git | 用于版本管理 |
-| Python | 文档检查及专项测试要求 CPython 3.11+，仅用标准库。缺少 Python 仍可使用原有三个工具 |
+| Python | CPython 3.11+。文件头检查只用标准库，PDF 打开和扫描需要 pdfplumber 0.11.9。缺少 Python 仍可列文件、读元数据和创建任务 |
 
-首次使用时在根目录运行 `py -3 -m venv --without-pip .venv`（Windows）或 `python3 -m venv --without-pip .venv`（Linux）。可用 `EDAGENT_PYTHON_EXECUTABLE` 显式指定解释器。检查结果中的文件名、字节数、摘要和类型特征会提供给模型。独立付费验收命令为 `pnpm test:live:python`。
+在仓库根目录运行 `pnpm install`。仅在没有 `.venv` 时运行 `py -3 -m venv --without-pip .venv`（Windows）或 `python3 -m venv --without-pip .venv`（Linux）。然后运行 `pnpm python:setup`，它会验证项目虚拟环境，按需补装 pip，再联网安装解析依赖。已有 P0.6 环境可直接执行 setup。检查及运行可用 `EDAGENT_PYTHON_EXECUTABLE` 指定其他解释器，setup 只安装到本仓库的 `.venv`。
+
+离线用 `pnpm demo:pdf` 创建两份无敏感信息的样本并查看实际产物。独立的 `pnpm test:live:pdf` 用临时合成样本进行四轮 DeepSeek 验收，可能收费。原有 `pnpm test:live:tools` 和 `pnpm test:live:python` 仍可单独执行。
 
 ## 多轮对话
 
@@ -43,18 +45,19 @@ P0.6 沿用 [Pi 原生工具调用](docs/p0.5-tool-calling.md)，增加 [Python 
 在仓库根目录执行以下命令。演示和测试无需 API 密钥或模型网络请求。
 
 ```sh
-pnpm install
 pnpm build
 pnpm typecheck
 pnpm test
 pnpm python:check
 pnpm test:python
+pnpm test:pdf
 pnpm dev
 ```
 
 - `build` 按 TypeScript 项目引用顺序编译到各包的 `dist/`。
 - `typecheck` 对应用、共享包、测试和辅助代码执行严格类型检查，无需先构建。
 - `test` 编译 TypeScript 测试到 `tests/dist/`，用 `node:test` 运行初始化、运行时及模拟 DeepSeek 请求的离线测试。在线测试单独存放。
+- `test:pdf` 使用离线夹具、真实解析器和 Pi 循环。另用 `pnpm test:pdf:reference` 在具备只读 Lab 样本和 Git 标签的环境中核对两份规范。上述测试均不自动安装依赖。
 - `dev` 输出初始化 JSON 和一次 Mock 演示。确认 `project` 为 `EDAgent`、`pi.loaded` 为 `true`、两项 Pi 版本均为 `1.11.0`。随后应依次看到 `run.started`、`message.started`、两条 `message.delta`、`message.completed` 和 `run.completed`，最终文本为 `Hello from the Mock model.`，退出码为 `0`。
 
 直接执行 `node apps/template-agent/dist/index.js` 可以单独获取 P0.1 的初始化 JSON。生命周期、事件和模型接入说明见 [P0.2 运行时](docs/p0.2-runtime.md)。

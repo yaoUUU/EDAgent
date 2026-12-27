@@ -68,6 +68,14 @@ Pi Adapter 将描述映射成 AgentTool，使用 Pi 的串行执行模式。Pi �
 
 应用层在 `src/tools/` 注册 inspect_document，在 `python/` 维护受信业务脚本。工作空间按会话引用授权，只传递已核实的只读句柄。共享 Python Runner 独立管理进程、输入输出上限及 JSON 协议。Harness 对声明 awaitCleanup 的工具等待底层清理完成。Pi 仍负责串行工具循环。详见 [P0.6](p0.6-python-runner.md)。
 
+## P0.7.1 本地 PDF 产物
+
+Template Agent 在同一注册表中加入 inspect_pdf、scan_pdf 和 get_pdf_page。Pi 负责模型的工具调用循环，Harness 管理原始参数、超时、取消、工具事件和已发布 ID。共享 Python Runner 只增加可选的输出描述符映射，继续使用 v1 单次请求响应。业务脚本从 fd 3 读源文件，扫描时向 fd 4 输出有界的逐页 JSON。两个文件都由 TypeScript 授权打开。
+
+对已选文档的明确单页查阅，Template Agent 在 pdf-page-query 中确定目标页、授权产物和回答格式。应用通过 Harness 的可选 `requireTool` 约束本轮工具和必需参数。Harness 暂不发布模型草稿，在模型正常结束但漏调时通过同一个 RunControl 补读一次。只有通过应用核验的结果才作为助手消息发布。Harness 不解析自然语言，也不判断页码、网格或文档内容。
+
+应用的 pdf-protocol 校验解析器响应和页面结构，pdf-artifacts 校验连续性、摘要与文件身份并发布同卷暂存目录。workspace 随成功轮次提交引用，跨轮只注入 ID 和范围。查页从磁盘读取经授权的单页，复核来源与产物。脚本、领域规则和授权状态均留在应用层。目录、资源上限与失败处理见 [P0.7.1](p0.7.1-pdf-scan.md)。
+
 ## 后续演进
 
 仅在实际需求出现时增加 `packages/skill-manager`、`packages/connector` 或 `packages/storage`。禁止预建空模块，保留已有符合约定的目录。

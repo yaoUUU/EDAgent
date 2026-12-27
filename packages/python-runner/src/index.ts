@@ -31,6 +31,8 @@ interface RunOptions {
   signal?: AbortSignal;
   timeoutMs?: number | "parent";
   readFd?: number;
+  /** Optional caller-owned output file mapped to fd 4 alongside readFd (fd 3). */
+  writeFd?: number;
 }
 
 function interpreter(configured?: string) {
@@ -102,7 +104,7 @@ export class PythonRunner {
     return this.invoke([trustedScript(this.options.directory, this.scripts.get(name))], payload, options);
   }
 
-  private async invoke(args: string[], payload: Data, { signal, timeoutMs, readFd }: RunOptions) {
+  private async invoke(args: string[], payload: Data, { signal, timeoutMs, readFd, writeFd }: RunOptions) {
     const start = performance.now();
     const elapsed = () => Math.round(performance.now() - start);
     const inputLimit = limit(this.options.inputBytes ?? 65536);
@@ -120,7 +122,8 @@ export class PythonRunner {
         const { file, env } = interpreter(this.options.executable);
         return spawn(file, ["-I", "-B", "-X", "utf8", bootstrap, ...args], {
           shell: false, windowsHide: true, cwd: dirname(bootstrap), env,
-          stdio: ["pipe", "pipe", "pipe", ...(readFd === undefined ? [] : [readFd])],
+          stdio: readFd === undefined ? ["pipe", "pipe", "pipe"] :
+            ["pipe", "pipe", "pipe", readFd, ...(writeFd === undefined ? [] : [writeFd])],
         });
       } catch { throw new PythonError("python_start_failed"); }
     };

@@ -32,9 +32,15 @@
 
 通过 Pi 原生循环列出工作空间文件、核实文件信息并创建 pending 任务。应用注册工具，Harness 管理超时、调用上限、事件与统计。通过离线测试和独立的 DeepSeek 三轮测试验证。见[工具调用与验收](p0.5-tool-calling.md)。
 
-## P0.6 Python Runner 与受控文档工具执行（当前）
+## P0.6 Python Runner 与受控文档工具执行
 
 通过原生工具调用读取已授权的文件句柄，流式计算 SHA-256 并检查 PDF 文件头。独立验证进程退出、取消、超时和 JSON 协议。离线运行 `pnpm python:check`、`pnpm test:python`，付费验证单独运行 `pnpm test:live:python`。见[环境与验收](p0.6-python-runner.md)。
+
+## P0.7.1 PDF 基础解析、页面扫描与结构化解析产物管理（当前）
+
+已接入 inspect_pdf、scan_pdf、get_pdf_page，支持授权读取、范围扫描、逐页产物、会话内跨轮查页、超时与清理。按 [验收说明](p0.7.1-pdf-scan.md) 执行 `pnpm test:pdf` 和独立的 `pnpm test:pdf:reference`。本阶段只统计候选网格片段。
+
+P0.7.2 的输入接口可基于来源摘要、物理页和候选 ID 设计。细粒度网格、跨页归并和工程业务分类尚未实现，各项验收另行安排。
 
 ## 后续能力
 

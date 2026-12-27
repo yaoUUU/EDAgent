@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type {
-  AgentAdapter, AgentUsage, RunControl, ToolResult, ToolStatus,
-  AgentEventData,
+  AgentAdapter, AgentUsage, RunControl, ToolData, ToolResult, ToolStatus,
+  AgentEventData, AgentMessageEvent,
   AgentEventListener,
   AgentOutcome,
   AgentRunResult,
@@ -12,12 +12,28 @@ import type {
 
 import { ToolRegistry } from "./tools.js";
 
+interface ToolTarget { name: string; args: ToolData }
+
+/** Bind the reply to a read in this run. Only the model can request a prerequisite. */
+export interface RequiredTool {
+  name: string;
+  readonly args: ToolData | undefined;
+  readonly prerequisite?: ToolTarget;
+  answer(result: ToolResult | undefined): AgentOutcome;
+}
+
+function matches(expected: ToolData | undefined, args: unknown): boolean {
+  return expected !== undefined && args !== null && typeof args === "object" &&
+    Object.entries(expected).every(([key, value]) => Object.hasOwn(args, key) && Reflect.get(args, key) === value);
+}
+
 interface RuntimeOptions {
   modelTimeoutMs?: number;
   runTimeoutMs?: number;
   toolTimeoutMs?: number;
   maxToolCalls?: number;
   registry?: ToolRegistry;
+  requireTool?: (input: string, sessionId: string) => RequiredTool | undefined;
   references?: { context(): string; settle(success: boolean): void; reset(): void };
   sanitize?: (text: string) => string;
 }
@@ -73,6 +89,8 @@ export function createAgentRuntime(adapter: AgentAdapter, options: RuntimeOption
     let modelRequests = 0;
     let toolCalls = 0;
     let cleanupFailed = false;
+    let required: RequiredTool | undefined;
+    let observed: ToolResult | undefined;
     let call: { name: string; id: string; args: unknown; start: number; result?: ToolResult } | undefined;
     function publish(status: ToolStatus) {
       if (!call) return;
@@ -113,10 +131,18 @@ export function createAgentRuntime(adapter: AgentAdapter, options: RuntimeOption
       },
       async execute() {
         if (!call || signal.aborted) return { ok: false, error: "cancelled" };
-        const result = await registry.execute(call.name, call.args, {
+        const { name, args } = call;
+        const target = required && (name === required.name ? required : required.prerequisite);
+        if (required && (target?.name !== name || !matches(target.args, args))) {
+          call.result = { ok: false, error: "invalid_arguments" };
+          return call.result;
+        }
+        const result = await registry.execute(name, args, {
           runId, sessionId, toolCallId: call.id, signal,
         }, options.toolTimeoutMs);
         call.result = result;
+        // Keep the first successful read. An error supersedes it until a read succeeds again.
+        if (required && (!result.ok || (target === required && !observed?.ok))) observed = result;
         if (!result.ok && result.error === "cleanup_failed") {
           cleanupFailed = true;
           controller.abort();
@@ -137,15 +163,36 @@ export function createAgentRuntime(adapter: AgentAdapter, options: RuntimeOption
     let outcome: AgentOutcome = cancelled;
     try {
       if (!signal.aborted) {
+        required = options.requireTool?.(text, sessionId);
+        if (required) control.tools = control.tools.filter(t =>
+          t.name === required?.name || t.name === required?.prerequisite?.name);
         if (!adapter.tracksRequests) control.modelStart();
-        outcome = await adapter.run(text, signal, (event) => {
+        const publishMessage = (event: AgentMessageEvent) => {
           if (active?.controller !== controller || status !== "running" || signal.aborted) return;
           if (event.type === "message.delta" && event.payload.text.trim()) {
             firstTokenLatencyMs ??= elapsed();
           }
           emit(runId, event);
-        }, history, control);
+        };
+        // Never stream an unverified draft. Keep tool events and model accounting live.
+        outcome = await adapter.run(text, signal, required ? () => {} : publishMessage, history, control);
         if (!adapter.tracksRequests) control.modelEnd(outcome.usage);
+        if (required && outcome.status === "completed" && !signal.aborted) {
+          const args = required.args;
+          if (!observed && args) {
+            control.toolStart(required.name, randomUUID(), args);
+            try { observed = await control.execute(); }
+            finally { control.toolEnd(); }
+          }
+          if (!signal.aborted) {
+            outcome = required.answer(observed);
+            if (outcome.status === "completed") {
+              publishMessage({ type: "message.started", payload: { role: "assistant" } });
+              publishMessage({ type: "message.delta", payload: { text: outcome.message.text } });
+              publishMessage({ type: "message.completed", payload: outcome.message });
+            }
+          }
+        }
       }
     } catch {
       outcome = runtimeFailure;

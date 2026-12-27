@@ -103,6 +103,38 @@ test("tool limit stops Pi before another request and retains earlier usage", asy
   await session.dispose();
 });
 
+test("a required read cannot exceed the tool budget or publish a rejected draft", async t => {
+  let calls = 0;
+  const { session, events } = fixture([ask, done, done], {
+    ...echo, async execute(args) { calls++; return args; },
+  }, {
+    maxToolCalls: 1,
+    requireTool: () => ({
+      name: "echo", args: { n: 8 },
+      answer(result) {
+        assert.ok(result?.ok);
+        return { status: "completed", message: { role: "assistant", text: String(result.data.n) } };
+      },
+    }),
+  });
+  t.after(() => session.dispose());
+  const rejected = await session.run("查 8");
+  assert.equal(rejected.status, "failed");
+  assert.equal(rejected.error.code, "tool_limit");
+  assert.equal(rejected.usage?.totalTokens, 13);
+  assert.equal(calls, 0);
+  assert.deepEqual(events.map(e => e.type), ["run.started", "tool.started", "tool.failed", "run.failed"]);
+  assert.deepEqual(session.history(), []);
+  events.length = 0;
+  const recovered = await session.run("再查 8");
+  assert.equal(recovered.status, "completed");
+  assert.equal(recovered.message.text, "8");
+  assert.equal(calls, 1);
+  assert.deepEqual(events.map(e => e.type), ["run.started", "tool.started", "tool.completed",
+    "message.started", "message.delta", "message.completed", "run.completed"]);
+  assert.doesNotMatch(JSON.stringify(events), /完成/);
+});
+
 for (const mode of ["cancel", "timeout", "run", "slow", "model"]) test("tool phase isolation " + mode, async t => {
   let signal: AbortSignal | undefined;
   let calls = 0;

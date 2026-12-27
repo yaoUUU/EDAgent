@@ -17,3 +17,6 @@ __pycache__/
 coverage/
 *.log
 /workspace/
+**/artifacts/*/pages/*.json
+**/artifacts/*/manifest.json
+**/artifacts/*/summary.json
