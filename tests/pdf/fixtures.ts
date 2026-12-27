@@ -17,6 +17,7 @@ const catalog = "<< /Type /Catalog /Pages 2 0 R >>";
 const media = ([x, y] = [0, 0]) => `/Type /Page /Parent 2 0 R /MediaBox [${x} ${y} ${612 + x} ${792 + y}]`;
 type PdfPage = string | {
   text?: string;
+  commands?: string;
   grids?: number;
   rotate?: 90 | 180 | 270;
   origin?: [number, number];
@@ -37,7 +38,8 @@ export function pdf(...pages: PdfPage[]) {
       "/Ascent 900 /Descent -200 /CapHeight 700 /ItalicAngle 0 /StemV 80 >> >>] >>",
   ];
   for (const page of pages) {
-    const { text = "", grids = 0, rotate = 0, origin, broken, unit = 1 } = typeof page === "string" ? { text: page } : page;
+    const { text = "", grids = 0, rotate = 0, origin, broken, unit = 1, commands } =
+      typeof page === "string" ? { text: page } : page;
     const unicode = /[^\x00-\x7f]/.test(text);
     const lines = text.split("\n").map(line => {
       const bytes = unicode ? Buffer.from(line, "utf16le").swap16() : Buffer.from(line, "ascii");
@@ -53,7 +55,8 @@ export function pdf(...pages: PdfPage[]) {
         stream += `${x} ${y + i * 18} m ${x + 80} ${y + i * 18} l S\n`;
       }
     }
-    const font = unicode ? "/C 4 0 R" : "/F 3 0 R";
+    if (commands) stream += commands + "\n";
+    const font = commands ? "/F 3 0 R /C 4 0 R" : unicode ? "/C 4 0 R" : "/F 3 0 R";
     objects.push(`<< ${media(origin)} /UserUnit ${unit} /Rotate ${rotate} /Resources << /Font << ${font} >> >> ` +
       `/Contents ${objects.length + 2} 0 R >>`);
     const filter = broken === "flate" ? "/Filter /FlateDecode" : broken ? "/Filter /UnknownFilter" : "";

@@ -126,6 +126,37 @@ function indices(data: ToolData) {
   return data.candidateTables.map(c => c.candidateIndex);
 }
 
+test("relative pages inherit the requested mode, reset offsets and honor an explicit change", async t => {
+  const { query, artifactId, messages } = await scanned(t, pdf(
+    { text: "FIRST-PRIVATE", grids: 22 }, { text: "SECOND-PRIVATE", grids: 23 }));
+  const first = await query("只看第1页网格，不要返回正文。");
+  assert.equal(first.data.nextCandidateOffset, 20);
+  const second = await query("下一页。", { artifactId, page: 2, mode: "all", offset: 1, candidateOffset: 20 });
+  assert.deepEqual(second.args, { artifactId, page: 2, mode: "tables", candidateOffset: 0, candidateLimit: 20 });
+  assert.equal(indices(second.data)[0], 0);
+  assert.doesNotMatch(JSON.stringify(messages.at(-1)?.at(-1)), /PRIVATE|textLength|hasText/);
+  const rest = await query("继续读取", { artifactId, page: 2 });
+  assert.deepEqual(indices(rest.data), [20, 21, 22]);
+  const back = await query("继续看上一页，candidateLimit=2", { artifactId, page: 1, mode: "text" });
+  assert.deepEqual(indices(back.data), [0, 1]);
+  assert.equal((await query("下一页只告诉我网格数量")).data.mode, "summary");
+  assert.equal((await query("上一页", { artifactId, page: 1 })).data.mode, "summary");
+  const text = await query("下一页只看文字，limit=3");
+  assert.equal(text.data.text, "SEC");
+  const previous = await query("上一页", { artifactId, page: 1, mode: "all", offset: 3 });
+  assert.partialDeepStrictEqual(previous.data, { mode: "text", offset: 0, text: "FIRST-PRIVATE" });
+  assert.ok(!("candidateTableCount" in previous.data));
+});
+
+test("finishing one branch of an all-mode read does not narrow the next page", async t => {
+  const { query } = await scanned(t, pdf({ text: "one", grids: 21 }, { text: "two", grids: 1 }));
+  await query("第1页的文字和网格");
+  assert.equal((await query("继续读取")).data.mode, "tables");
+  const next = await query("继续看下一页");
+  assert.partialDeepStrictEqual(next.data, { mode: "all", offset: 0, text: "two", candidateOffset: 0 });
+  assert.deepEqual(indices(next.data), [0]);
+});
+
 test("remaining grids include each candidate once and never expose the text", async t => {
   const { query, artifactId, finished } = await scanned(t, pdf({ text: "SECRET", grids: 43 }));
   const first = await query("只看第1页网格");

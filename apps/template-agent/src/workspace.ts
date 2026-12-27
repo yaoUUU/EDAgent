@@ -5,7 +5,9 @@ import { registerPdf } from "./tools/pdf.js";
 import type { PageCursor } from "./tools/pdf-page.js";
 import { allowsPage, pageIntent, type PageIntent } from "./pdf-page-intent.js";
 import { requirePage } from "./pdf-page-query.js";
-import type { Artifact } from "./tools/pdf-artifacts.js";
+import { requireGrid, type GridCursor } from "./pdf-grid-query.js";
+import type { Artifact, GridArtifact } from "./tools/pdf-artifacts.js";
+import type { Candidate } from "./tools/pdf-protocol.js";
 import { linkSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { access, constants, lstat, open, opendir, unlink } from "node:fs/promises";
 import { extname, join, relative, resolve } from "node:path";
@@ -24,7 +26,15 @@ interface Entry {
   modifiedAt: string;
   fingerprint: string;
 }
-interface Snapshot { files: Entry[]; selected?: string; artifacts?: Artifact[]; cursor?: PageCursor }
+interface Snapshot {
+  files: Entry[];
+  selected?: string;
+  artifacts?: Artifact[];
+  cursor?: PageCursor;
+  candidates?: Candidate[];
+  grids?: GridArtifact[];
+  gridCursor?: GridCursor;
+}
 
 function metadata({ fileId, name, extension, size, modifiedAt }: Entry) {
   return { fileId, name, extension, size, modifiedAt };
@@ -45,19 +55,26 @@ export function createWorkspace(directory: string, maxTables: number, sanitize: 
   let saved: Snapshot = { files: [] };
   let current = saved;
   let optionalRead: PageIntent | undefined;
+  let resumeMode: PageCursor["mode"] | undefined;
   const writes = new Map<string, { signature: string; task: ToolData }>();
 
-  function select(selected: string, artifact?: Artifact, cursor?: PageCursor) {
+  function select(selected: string, artifact?: Artifact, cursor?: PageCursor, candidates?: Candidate[]) {
     const artifacts = artifact ? [artifact, ...(current.artifacts ?? []).filter(a => a !== artifact)].slice(0, 8)
       : current.artifacts;
     const previous = current.cursor;
     // A scan (artifact without a read) invalidates both positions. Metadata for the same file does not.
     if (previous?.fileId === selected) {
-      if (!artifact) cursor = previous;
+      if (!artifact) {
+        cursor = previous;
+        candidates = current.candidates;
+      }
       else if (cursor && cursor.artifactId === previous.artifactId && cursor.physicalPage === previous.physicalPage)
-        cursor = { ...previous, ...cursor };
+        // The last chunk may contain just one unfinished stream of an explicit "all" read.
+        cursor = { ...previous, ...cursor, mode: resumeMode ?? cursor.mode };
     }
-    current = { ...current, selected, artifacts, cursor };
+    const grids = current.grids?.filter(ref => artifacts?.some(a => a.artifactId === ref.scanArtifactId));
+    const gridCursor = selected === current.selected && !artifact ? current.gridCursor : undefined;
+    current = { ...current, selected, artifacts, cursor, candidates, grids, gridCursor };
   }
 
   function folder(name: "input" | "tasks" | "temp" | "output" | "artifacts") {
@@ -249,13 +266,27 @@ export function createWorkspace(directory: string, maxTables: number, sanitize: 
     parent: () => folder("artifacts"), sanitize,
     allowsPage: args => allowsPage(optionalRead, args),
     find: (id, sessionId) => current.artifacts?.find(a => a.artifactId === id && a.sessionId === sessionId),
+    allowsGrid: (id, page) => current.selected === id && (!optionalRead ||
+      (!!optionalRead.extract && !optionalRead.invalid && page !== undefined && optionalRead.page === page)),
+    grid: (id, sessionId) => current.grids?.find(g => g.artifactId === id && g.sessionId === sessionId),
+    selectGrid(ref, args, result) {
+      const grids = [ref, ...(current.grids ?? []).filter(g => g !== ref)].slice(0, 8);
+      const gridCursor = { gridArtifactId: ref.artifactId, args: args && { ...args },
+        nextOffset: result?.nextOffset as number | null | undefined, total: result?.total as number | undefined };
+      current = { ...current, grids, gridCursor };
+    },
     select,
   });
 
   function requireTool(input: string, sessionId: string) {
-    const intent = pageIntent(input, saved.cursor?.physicalPage);
+    const grid = requireGrid(input, sessionId, saved, () => current);
+    if (grid) return grid;
+    const intent = pageIntent(input, saved.cursor?.physicalPage, saved.cursor?.mode);
     if (intent?.optional) optionalRead = intent;
-    else if (intent) return requirePage(intent, sessionId, saved, () => current.artifacts);
+    else if (intent) {
+      if (intent.resume) resumeMode = intent.mode ?? saved.cursor?.mode;
+      return requirePage(intent, sessionId, saved, () => current.artifacts);
+    }
   }
   return { registry, requireTool, references: {
     context() {
@@ -265,6 +296,10 @@ export function createWorkspace(directory: string, maxTables: number, sanitize: 
         JSON.stringify({ ids: saved.files.map(f => f.fileId), selected: saved.selected,
           cursor: cursor && { fileId: cursor.fileId, artifactId: cursor.artifactId, physicalPage: cursor.physicalPage,
             mode: cursor.mode, nextOffset: cursor.nextOffset, nextCandidateOffset: cursor.nextCandidateOffset },
+          gridCursor: saved.gridCursor,
+          grids: saved.grids?.filter(g => g.fileId === saved.selected)
+            .map(({ artifactId, scanArtifactId, physicalPage, candidateId }) =>
+              ({ gridArtifactId: artifactId, scanArtifactId, physicalPage, candidateId })),
           pdf: saved.artifacts?.map(({ artifactId, fileId, requestedRange }) => ({ artifactId, fileId, requestedRange })) }) +
         (saved.artifacts?.length ? "\n以上 pdf 数组只含引用，没有正文。每次追问新的页码，即使省略文件名，也必须在本轮先调用 get_pdf_page，沿用对应 artifactId 并传入新的 page。禁止套用上一页的回答。范围外先按需扫描。" : "");
     },
@@ -272,8 +307,9 @@ export function createWorkspace(directory: string, maxTables: number, sanitize: 
       if (success) saved = current;
       current = saved;
       optionalRead = undefined;
+      resumeMode = undefined;
       writes.clear();
     },
-    reset() { current = saved = { files: [] }; optionalRead = undefined; writes.clear(); },
+    reset() { current = saved = { files: [] }; optionalRead = undefined; resumeMode = undefined; writes.clear(); },
   } };
 }

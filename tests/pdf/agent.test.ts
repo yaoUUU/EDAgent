@@ -15,7 +15,7 @@ import { createTemplateSession } from "#template-config";
 import { workspace } from "../fixtures/workspace.js";
 import { heavyPdf, pdf } from "./fixtures.js";
 
-test("CLI /tools lists the seven Template Agent tools without a model request", async () => {
+test("CLI /tools lists the nine Template Agent tools without a model request", async () => {
   const input = new PassThrough();
   const output = new PassThrough();
   let log = "";
@@ -25,7 +25,7 @@ test("CLI /tools lists the seven Template Agent tools without a model request", 
   input.end("/tools\n/exit\n");
   await closed;
   const tools = ["list_workspace_files", "get_document_info", "create_template_task",
-    "inspect_document", "inspect_pdf", "scan_pdf", "get_pdf_page"];
+    "inspect_document", "inspect_pdf", "scan_pdf", "get_pdf_page", "extract_pdf_grid", "get_pdf_grid"];
   assert.deepEqual(log.match(/^[a-z_]+(?=  )/gm)?.sort(), tools.sort());
   assert.equal(cli.session.snapshot().usage.modelRequests, 0);
 });
@@ -256,7 +256,9 @@ test("relative pages use the last committed read; failed, cancelled and unrelate
   steps.push({ chunks: ["编造"] }, { chunks: ["编造"] });
   const next = await session.run("下一页呢？");
   assert.equal(next.status, "completed");
-  assert.equal(next.message.text, "验收意见");
+  // The last committed request explicitly included both text and candidate details.
+  assert.equal(next.message.text.split("\n")[0], "验收意见");
+  assert.match(next.message.text, /第 3 页有 0 条矢量边线，0 个候选网格片段/);
   const pastEnd = await session.run("再看下一页");
   assert.equal(pastEnd.status, "failed");
   assert.equal(pastEnd.toolCalls, 0);

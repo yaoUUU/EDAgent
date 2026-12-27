@@ -17,6 +17,8 @@ interface ToolTarget { name: string; args: ToolData }
 /** Bind the reply to a read in this run. Only the model can request a prerequisite. */
 export interface RequiredTool {
   name: string;
+  /** Set to false for side effects which must be explicitly dispatched by the model. */
+  recover?: boolean;
   readonly args: ToolData | undefined;
   /** After checking the original schema and target, constrain optional inputs for both call paths. */
   bindArgs?(args: ToolData): ToolData;
@@ -185,7 +187,7 @@ export function createAgentRuntime(adapter: AgentAdapter, options: RuntimeOption
         if (!adapter.tracksRequests) control.modelEnd(outcome.usage);
         if (required && outcome.status === "completed" && !signal.aborted) {
           const args = required.args;
-          if (!observed && args) {
+          if (!observed && args && required.recover !== false) {
             control.toolStart(required.name, randomUUID(), args);
             try { observed = await control.execute(); }
             finally { control.toolEnd(); }

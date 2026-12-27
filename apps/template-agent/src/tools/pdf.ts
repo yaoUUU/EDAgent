@@ -2,9 +2,10 @@ import { fileURLToPath } from "node:url";
 import { ToolFailure, type ToolData, type ToolDefinition, type ToolRegistry } from "@edagent/harness";
 import { PythonError, PythonRunner } from "@edagent/python-runner";
 import type { AuthorizedRead } from "./inspect-document.js";
-import { publishScan, readPage, type Artifact } from "./pdf-artifacts.js";
+import { publishGrid, publishScan, readGrid, readPage, verifiedPage, type Artifact, type GridArtifact } from "./pdf-artifacts.js";
 import { matchesPage, pageModes, pageRequest, projectPage, tableLimit, textLimit, type PageCursor } from "./pdf-page.js";
-import { maxPages, parseHeader } from "./pdf-protocol.js";
+import { count, digest, maxPages, parseHeader, type Candidate } from "./pdf-protocol.js";
+import { gridFields, matchesGrid, projectGrid } from "./pdf-grid.js";
 
 type Parameters = ToolDefinition["parameters"];
 interface Access {
@@ -18,7 +19,10 @@ interface Access {
   sanitize(text: string): string;
   allowsPage(args: ToolData): boolean;
   find(id: unknown, sessionId: string): Artifact | undefined;
-  select(fileId: string, artifact?: Artifact, cursor?: PageCursor): void;
+  select(fileId: string, artifact?: Artifact, cursor?: PageCursor, candidates?: Candidate[]): void;
+  allowsGrid(fileId: string, extractionPage?: number): boolean;
+  grid(id: unknown, sessionId: string): GridArtifact | undefined;
+  selectGrid(ref: GridArtifact, query?: ToolData, result?: ToolData): void;
 }
 
 export function registerPdf(registry: ToolRegistry, access: Access) {
@@ -27,11 +31,11 @@ export function registerPdf(registry: ToolRegistry, access: Access) {
     directory: fileURLToPath(new URL("../../python", import.meta.url)), scripts: { pdf: "pdf_scan.py" } });
   const physical = { type: "integer", minimum: 1, maximum: maxPages } as const;
 
-  function parse(args: ToolData, signal: AbortSignal, writeFd?: number) {
+  function parse(args: ToolData, signal: AbortSignal, writeFd?: number, grid?: { candidate: Candidate; sourceSha256: string }) {
     return authorizedRead(args.fileId, signal, async (readFd, size) => {
       const scan = writeFd !== undefined;
       try {
-        const { data } = await runner.run("pdf", { size, scan, startPage: args.startPage, endPage: args.endPage },
+        const { data } = await runner.run("pdf", { size, scan, startPage: args.startPage, endPage: args.endPage, ...grid },
           { signal, readFd, writeFd, timeoutMs: "parent" });
         return parseHeader(data, size, scan);
       } catch (error) {
@@ -94,9 +98,66 @@ export function registerPdf(registry: ToolRegistry, access: Access) {
       const cursor: PageCursor = { fileId: artifact.fileId, artifactId: artifact.artifactId,
         physicalPage: page.physicalPage, mode: request.mode };
       const data = projectPage(page, cursor, request, access.sanitize);
-      if (page.status === "completed") access.select(artifact.fileId, artifact, cursor);
+      if (page.status === "completed") access.select(artifact.fileId, artifact, cursor, data.candidateTables as Candidate[] | undefined);
       return data;
     },
     validateResult: matchesPage,
+  });
+
+  function parentScan(id: unknown, sessionId: string, extractionPage?: number) {
+    const scan = access.find(id, sessionId);
+    if (!scan || !access.allowsGrid(scan.fileId, extractionPage)) throw new ToolFailure("stale_reference");
+    return scan;
+  }
+
+  registry.register({
+    name: "extract_pdf_grid", timeoutMs: scanTimeoutMs, awaitCleanup: true,
+    description: "先用 get_pdf_page 的 tables 模式定位候选。按同一文件的扫描 artifactId、物理页和实际 candidateId 提取单个网格并保存原稿证据。只返回摘要。候选不匹配需重扫。",
+    parameters: schema({ artifactId: idField, physicalPage: physical, candidateId: idField },
+      "artifactId", "physicalPage", "candidateId"),
+    async execute(args, { sessionId, signal }) {
+      const scan = parentScan(args.artifactId, sessionId, Number(args.physicalPage));
+      const { fileId, sourceSha256 } = scan;
+      await access.lookup(fileId);
+      const page = await readPage(access.parent, scan, Number(args.physicalPage), signal);
+      if (page.status !== "completed") throw new ToolFailure("pdf_parse_failed");
+      const target = page.candidateTables.find(c => c.candidateId === args.candidateId);
+      if (!target) throw new ToolFailure("invalid_arguments");
+      const result = await publishGrid(access.parent, scan, target, signal, async fd => {
+        const { header, stream } = await parse({ fileId }, signal, fd, { candidate: target, sourceSha256 });
+        if (header.sourceSha256 !== sourceSha256) throw new ToolFailure("stale_reference");
+        if (!stream || header.pageCount !== scan.pageCount) throw new ToolFailure("candidate_mismatch");
+        return stream;
+      }, async () => {
+        await verifiedPage(access.parent, scan, page.physicalPage, signal);
+        await access.lookup(fileId);
+      });
+      access.selectGrid(result.artifact);
+      return result.data;
+    },
+    committedId: data => String(data.gridArtifactId),
+    validateResult: (d, a) => typeof d.gridArtifactId === "string" && d.scanArtifactId === a.artifactId &&
+      d.physicalPage === a.physicalPage && d.candidateId === a.candidateId && digest(d.sourceSha256) &&
+      count(d.cellCount) && d.cellCount > 0 && (d.validationStatus === "valid" || d.validationStatus === "needs_review"),
+  });
+
+  registry.register({
+    name: "get_pdf_grid", awaitCleanup: true,
+    description: "按网格 gridArtifactId 查询。summary 默认摘要，structure 仅几何，cells 含文字，evidence 按字形、边线、图片依次分页。行列零基含两端，offset 从0起，limit 默认20最多100。可按 cellId 或行列筛选，相交合并格只返回一次。超长文字按 cellId 与 textOffset 续读。",
+    parameters: schema({ gridArtifactId: idField, ...gridFields }, "gridArtifactId"),
+    async execute(args, { sessionId, signal }) {
+      const ref = access.grid(args.gridArtifactId, sessionId);
+      if (!ref) throw new ToolFailure("stale_reference");
+      const scan = parentScan(ref.scanArtifactId, sessionId);
+      await access.lookup(ref.fileId);
+      await verifiedPage(access.parent, scan, ref.physicalPage, signal);
+      const result = await readGrid(access.parent, ref, String(args.mode ?? "summary"), signal);
+      const data = projectGrid(result, args, access.sanitize);
+      await access.lookup(ref.fileId);
+      signal.throwIfAborted();
+      access.selectGrid(ref, args, data);
+      return data;
+    },
+    validateResult: matchesGrid,
   });
 }

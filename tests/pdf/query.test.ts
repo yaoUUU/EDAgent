@@ -230,6 +230,66 @@ test("a semantic request can restrict optional Pi reads without forcing a page a
   }
 });
 
+test("multi-page limits apply to every Pi ToolResult without forcing a read or an answer", async t => {
+  const { session, steps, events, messages, artifactId } = await scanned(t);
+  const input = "只查询第1页和第3页的网格数量，不要正文。";
+  steps.push({ chunks: ["请确认文件。"] });
+  const skip = await session.run(input);
+  assert.equal(skip.toolCalls, 0);
+  assert.equal(skip.status, "completed");
+  assert.equal(skip.message.text, "请确认文件。");
+
+  steps.push({ calls: [
+    { name: "get_pdf_page", id: "implicit", arguments: { artifactId, page: 1 } },
+    { name: "get_pdf_page", id: "all", arguments: { artifactId, page: 3, mode: "all" } },
+    { name: "get_pdf_page", id: "wrong", arguments: { artifactId, page: 2, mode: "summary" } },
+  ], tokens: 2 }, { calls: [
+    { name: "get_pdf_page", id: "one", arguments: { artifactId, page: 1, mode: "summary" } },
+    { name: "get_pdf_page", id: "three", arguments: { artifactId, page: 3, mode: "summary" } },
+  ], tokens: 3 }, { chunks: ["分别有 2 个和 0 个候选网格。"], tokens: 5 });
+  const run = await session.run(input);
+  assert.equal(run.status, "completed");
+  assert.equal(run.message.text, "分别有 2 个和 0 个候选网格。");
+  assert.deepEqual([run.modelRequests, run.toolCalls, run.usage?.totalTokens], [3, 5, 10]);
+  assert.deepEqual(events.filter(e => e.runId === run.runId && e.type.startsWith("tool.") &&
+    e.type !== "tool.started").map(e => e.type), ["tool.failed", "tool.failed", "tool.failed",
+      "tool.completed", "tool.completed"]);
+  const results = messages.at(-1)!.filter(m => m.role === "toolResult");
+  assert.deepEqual(results.map(r => [r.toolCallId, r.isError]),
+    [["implicit", true], ["all", true], ["wrong", true], ["one", false], ["three", false]]);
+  assert.doesNotMatch(JSON.stringify(results), /PRIVATE|third|textLength|hasText|candidateTables|cellCount/);
+  assert.deepEqual(results.map(r => {
+    assert.ok(r.content[0].type === "text");
+    const reply: ToolResult = JSON.parse(r.content[0].text);
+    return reply.ok ? [reply.data.physicalPage, reply.data.mode, reply.data.candidateTableCount] : reply.error;
+  }), ["invalid_arguments", "invalid_arguments", "invalid_arguments", [1, "summary", 2], [3, "summary", 0]]);
+});
+
+test("optional page comparisons keep exclusions and reject ambiguous authorization", async t => {
+  const { session, steps, messages, artifactId } = await scanned(t);
+  for (const [input, mode, allowed] of [
+    ["比较第1页和第3页的网格，不要文字。", "tables", true],
+    ["比较第1页和第3页的网格，不要文字。", "all", false],
+    ["只看第1页和第3页的网格数量。", "tables", false],
+    ["比较第1页和第3页的文字，忽略网格。", "tables", false],
+    ["只看第1页文字和第3页网格。", "all", false],
+    ["第1页只看网格，第3页只看文字。", "text", false],
+    ["第1页只看文字，第3页只看网格。", "tables", false],
+    ["第1页只查网格数量，第3页只查网格明细。", "tables", false],
+    ["只查第1页和下一页的网格，不要文字。", "all", false],
+  ] as const) {
+    steps.push({ calls: [{ id: "optional", name: "get_pdf_page", arguments: { artifactId, page: 1, mode } }] },
+      { chunks: ["由模型处理。"] });
+    const run = await session.run(input);
+    assert.equal(run.status, "completed");
+    assert.equal(run.message.text, "由模型处理。");
+    const sent = messages.at(-1)?.at(-1);
+    assert.ok(sent?.role === "toolResult" && sent.content[0].type === "text");
+    assert.equal(sent.isError, !allowed, input);
+    assert.doesNotMatch(sent.content[0].text, /PRIVATE|textLength/);
+  }
+});
+
 test("overbroad calls are constrained before Pi, terminal, events and history see the result", async t => {
   const { session, steps, events, messages, artifactId } = await scanned(t);
   const stdin = new PassThrough(), stdout = new PassThrough();

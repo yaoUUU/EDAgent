@@ -176,7 +176,7 @@ export type ToolError = "unknown_tool" | "invalid_arguments" | "invalid_result" 
   | "python_protocol" | "python_input_limit" | "python_stdout_limit" | "python_stderr_limit"
   | "python_exit" | "python_failed" | "python_timeout"
   | "pdf_dependency_missing" | "pdf_empty" | "pdf_invalid" | "pdf_password_required"
-  | "pdf_parse_failed" | "pdf_limit" | "artifact_invalid"
+  | "pdf_parse_failed" | "pdf_limit" | "artifact_invalid" | "candidate_mismatch"
   | "tool_timeout" | "cancelled" | "stale_reference" | "workspace_error" | "call_conflict";
 export type ToolResult = { ok: true; data: ToolData; committedId?: string } | { ok: false; error: ToolError };
 export type ToolStatus = "started" | "completed" | "failed" | "cancelled";

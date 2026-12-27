@@ -4,6 +4,8 @@ import json
 import logging
 import math
 import os
+from pathlib import Path
+import runpy
 
 # The TypeScript publisher independently enforces these protocol limits.
 MAX_PAGES = 5000
@@ -13,6 +15,7 @@ MAX_EDGES = 10_000
 MAX_EDGE_PAIRS = 100_000
 MAX_PAGE_BYTES = 2 * 1024 * 1024
 MAX_STREAM_BYTES = 128 * 1024 * 1024
+MAX_GRID_BYTES = 64 * 1024 * 1024
 
 
 def metadata(source, size):
@@ -74,6 +77,49 @@ def find_tables(page):
     return BoundedFinder(page).tables
 
 
+def candidate(page, unit, index, table):
+    left, top = page.mediabox[:2]
+    x0, y0, x1, y1 = table.bbox
+    bounds = [(x0 - left) * unit, (y0 - top) * unit, (x1 - left) * unit, (y1 - top) * unit]
+    number = page.page_number
+    return dict(candidateId=f"p{number}-t{index}", candidateIndex=index, physicalPage=number,
+                boundingBox=bounds, cellCount=len(table.cells))
+
+
+def write_grid(page, unit, expected, output, info):
+    # Isolated Python (-I) does not search the script's directory. Only load this fixed sibling.
+    path = Path(__file__).with_name("pdf_grid.py")
+    if not path.is_file() or path.resolve() != path or path.stat().st_nlink != 1:
+        raise OSError()
+    module = runpy.run_path(str(path))
+    try:
+        check_contents(page)
+        if len(page.edges) > MAX_EDGES:
+            return "pdf_limit"
+        tables = find_tables(page)
+        index = expected["candidateIndex"]
+        if not 0 <= index < len(tables) <= MAX_TABLES:
+            return "candidate_mismatch"
+        table = tables[index]
+        if candidate(page, unit, index, table) != expected:
+            return "candidate_mismatch"
+        grid, evidence = module["extract_grid"](page, table, unit, expected["candidateId"])
+        data = json.dumps(dict(grid=grid, evidence=evidence), separators=(",", ":"),
+                          allow_nan=False, ensure_ascii=False).encode("utf-8")
+        if len(data) > MAX_GRID_BYTES:
+            return "pdf_limit"
+        if output.write(data) != len(data):
+            raise OSError()
+        info.update(streamBytes=len(data), streamSha256=hashlib.sha256(data).hexdigest())
+    except (PageLimit, module["GridLimit"]):
+        return "pdf_limit"
+    except OSError:
+        raise
+    except Exception:
+        return "pdf_parse_failed"
+    return None
+
+
 def record(page, unit):
     # Adapted from exp-002.4 tools/forms.py pdf_info(scan), including empty cells in counts.
     number = page.page_number
@@ -90,11 +136,7 @@ def record(page, unit):
         for index, table in enumerate(find_tables(page)):
             if index >= MAX_TABLES:
                 raise PageLimit()
-            left, top = page.mediabox[:2]
-            x0, y0, x1, y1 = table.bbox
-            bounds = [(x0 - left) * unit, (y0 - top) * unit, (x1 - left) * unit, (y1 - top) * unit]
-            tables.append(dict(candidateId=f"p{number}-t{index}", candidateIndex=index, physicalPage=number,
-                               boundingBox=bounds, cellCount=len(table.cells)))
+            tables.append(candidate(page, unit, index, table))
         warnings = []
         if not text.strip():
             warnings.append("no_text")
@@ -115,6 +157,7 @@ def parse(pdf, output, payload, info):
     from pdfplumber.page import Page
 
     start, end = payload.get("startPage", 1), payload.get("endPage")
+    grid = payload.get("candidate")
     byte_count = 0
     digest = hashlib.sha256()
     info["encrypted"] = pdf.doc.encryption is not None
@@ -133,6 +176,8 @@ def parse(pdf, output, payload, info):
     for number, raw in enumerate(PDFPage.create_pages(pdf.doc), 1):
         if number > MAX_PAGES:
             return "pdf_limit"
+        if grid and number not in (1, grid["physicalPage"]):
+            continue
         page = Page(pdf, raw, page_number=number)
         try:
             unit = resolve1(raw.attrs.get("UserUnit", 1))
@@ -143,6 +188,13 @@ def parse(pdf, output, payload, info):
                 return "pdf_invalid"
             if number == 1:
                 info["firstPageSize"] = dimensions
+            if grid:
+                if number != grid["physicalPage"]:
+                    continue
+                error = write_grid(page, unit, grid, output, info)
+                if not error:
+                    info.update(canOpen=True, pageCount=declared)
+                return error
             total = number
             if output is None or number < start or (end is not None and number > end):
                 continue
@@ -178,6 +230,8 @@ def handle(payload):
     with os.fdopen(3, "rb") as source:
         info = metadata(source, payload["size"])
         info.update(parserName="pdfplumber", parserVersion=pdfplumber.__version__)
+        if "candidate" in payload and info["sourceSha256"] != payload["sourceSha256"]:
+            return {**info, "errorCode": "stale_reference"}
         if not info["sizeBytes"]:
             return {**info, "errorCode": "pdf_empty"}
         try:

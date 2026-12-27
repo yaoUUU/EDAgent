@@ -4,19 +4,19 @@ export const maxPages = 5000;
 export const maxPageBytes = 2 * 1024 * 1024;
 export const maxStreamBytes = 128 * 1024 * 1024;
 
-function object(value: unknown): value is ToolData {
+export function object(value: unknown): value is ToolData {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function exact(data: ToolData, keys: string[]) {
+export function exact(data: ToolData, keys: string[]) {
   return Object.keys(data).length === keys.length && keys.every(k => Object.hasOwn(data, k));
 }
 
-function count(value: unknown, max = Number.MAX_SAFE_INTEGER): value is number {
+export function count(value: unknown, max = Number.MAX_SAFE_INTEGER): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= max;
 }
 
-function digest(value: unknown): value is string {
+export function digest(value: unknown): value is string {
   return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 }
 
@@ -39,7 +39,8 @@ export function parseHeader(data: ToolData, size: number, scan: boolean) {
         firstPageSize.every(positive))) || (canOpen && (!firstPageSize || encrypted === null)))
     throw new ToolFailure("invalid_result");
   if (errorCode !== null) {
-    if (errorCode === "invalid_arguments" && scan) throw new ToolFailure(errorCode);
+    if (scan && (errorCode === "invalid_arguments" || errorCode === "stale_reference" ||
+        errorCode === "candidate_mismatch" || errorCode === "pdf_parse_failed")) throw new ToolFailure(errorCode);
     if (canOpen || (errorCode !== "pdf_invalid" && errorCode !== "pdf_empty" &&
         errorCode !== "pdf_password_required" && errorCode !== "pdf_limit")) throw new ToolFailure("invalid_result");
     if (scan) throw new ToolFailure(errorCode);
