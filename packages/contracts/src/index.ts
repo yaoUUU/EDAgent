@@ -201,4 +201,6 @@ export interface RunControl {
   toolStart(name: string, id: string, args: unknown): void;
   execute(): Promise<ToolResult>;
   toolEnd(): void;
+  /** Application-defined outcome available after a required final write commits. */
+  finalToolOutcome?(): AgentOutcome | undefined;
 }

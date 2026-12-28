@@ -1,11 +1,11 @@
-import { app, type createTemplateSession } from "./config.js";
+import { app, providerLabels, type createTemplateSession } from "./config.js";
 import { skills } from "./skills/index.js";
 
 export type CliAgent = ReturnType<typeof createTemplateSession>;
 
 export function identity({ provider, model, session }: CliAgent) {
   return [`${app.project} · ${app.name}`, app.title, "",
-    "Runtime: Pi Agent Core", `Provider: ${provider === "mock" ? "Mock" : "DeepSeek"}`,
+    "Runtime: Pi Agent Core", `Provider: ${providerLabels[provider]}`,
     `Model: ${model}`, `Session: ${session.snapshot().sessionId}`].join("\n");
 }
 

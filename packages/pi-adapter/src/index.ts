@@ -5,6 +5,7 @@ import type { PiDependencyStatus } from "@edagent/contracts";
 
 export { createPiAdapter, type PiModelProvider } from "./adapter.js";
 export { createDeepSeekProvider } from "./deepseek.js";
+export { createBailianProvider } from "./bailian.js";
 export { createMockModelProvider, type MockModelStep } from "./mock-model.js";
 
 export function checkPiDependencies(): PiDependencyStatus {

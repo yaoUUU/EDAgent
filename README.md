@@ -9,9 +9,11 @@ EDAgent · Template Agent
 工程表模板智能体
 ```
 
-Template Agent 现有 11 个工具和 1 项授权 Skill。[P0.7.3.1 工程表格编目](docs/p0.7.3.1-inventory-skill.md) 可对指定 PDF 的少量物理页提出分类与制模建议，核对原稿证据并保存局部草稿。它沿用 [Pi 原生工具调用](docs/p0.5-tool-calling.md)、[Python Runner](docs/p0.6-python-runner.md)、[扫描查页](docs/p0.7.1-pdf-scan.md)和[网格提取](docs/p0.7.2-pdf-grid.md)。候选片段数不能当作业务表格数。尚未实现全篇自动编目、自动跨页归并、OCR 或 Excel 生成。
+Template Agent 现有 11 个工具和 1 项授权 Skill。[P0.7.3.2 工程表格编目](docs/p0.7.3.2-inventory.md) 可对选定 PDF 物理页分别提出分类、制模和跨页归属建议。草稿按逻辑表保存题名、表号、填写编号及可回查的分项证据，保留原始片段、反证和未决事项。它沿用 [Pi 原生工具调用](docs/p0.5-tool-calling.md)、[Python Runner](docs/p0.6-python-runner.md)、[扫描查页](docs/p0.7.1-pdf-scan.md)和[网格提取](docs/p0.7.2-pdf-grid.md)。候选片段数不能当作业务表格数。尚未实现全篇自动编目、自动跨页归并、OCR 或 Excel 生成。
 
 用 `/skills` 查看清单，用 `/skills engineering-form-inventory` 查看版本、摘要和依赖工具。支持工具调用的模型可以响应“请对第一份 PDF 的物理第 1 页做工程表格编目并保存草稿”。提交时明确文件、物理页和保存意图。每份草稿最多 6 页、8 个归属片段。用 `pnpm test:inventory` 在本地跑通合成 PDF 的完整流程。普通 Mock CLI 只返回固定问候。
+
+例如“对第一份 PDF 的物理页 1、2 做工程表格编目并保存局部草稿，逐一核对候选，记录跨页关系和分类、制模依据”。默认每轮 8 次工具调用，多片段可在同一会话分轮取证。用 `pnpm test:inventory:reference` 离线核验 Lab 原稿。显式执行 `pnpm test:live:inventory:reference` 会将选页证据发送到配置的模型服务，并可能收费。验收范围与已知失败见[阶段记录](docs/p0.7.3.2-inventory.md)。
 
 查页支持统计、文字、候选网格或两者。“下一页”和“上一页”沿用最近明确的模式，从新页开头读取。多页查询由模型规划，每次调用均检查用户限定的内容。单页的[读取范围和分页规则](docs/p0.7.1-pdf-scan.md#查页范围和续读)适用于模型主动查页和应用补读。
 
@@ -38,12 +40,28 @@ Template Agent 现有 11 个工具和 1 项授权 Skill。[P0.7.3.1 工程表格
 
 `pnpm start` 读取根目录 .env 和系统环境变量，未指定 Provider 时使用 Mock。示例文件选择 DeepSeek，发送对话可能收费。在线多轮测试 `pnpm test:live:session` 会向 DeepSeek 发送两次请求，需手动执行。详见[会话、预算与验收](docs/p0.4-session-cli.md)。
 
+## 切换到阿里云百炼 Qwen4-Max
+
+在项目根目录的本地 `.env` 中设置以下配置，将占位文本替换为自己的百炼 API Key。
+
+```dotenv
+EDAGENT_PROVIDER=bailian
+EDAGENT_MODEL=qwen4-max
+DASHSCOPE_API_KEY=填写你自己的百炼密钥
+```
+
+默认使用北京地域的 OpenAI 兼容接入地址。使用其他地域或业务空间地址时，设置与密钥配套的 `DASHSCOPE_BASE_URL`，填写以 `/v1` 结尾的 HTTPS Base URL。已有系统环境变量优先于 `.env`。详细地址见[百炼接入地址总览](https://help.aliyun.com/zh/model-studio/base-url)。
+
+`pnpm start` 启动后显示 `Provider: 阿里云百炼` 和 `Model: qwen4-max`。默认关闭思考模式，设 `EDAGENT_BAILIAN_THINKING=true` 后重新启动即可开启，设为 `false` 可关闭。这项设置仅用于百炼。`pnpm test:live:inventory` 和 `pnpm test:live:inventory:reference` 共用 CLI 的模型配置，包括思考模式和模型超时。在线测试需要显式执行，会向所选服务发送证据并可能收费。未指定 Provider 时，两个在线编目入口默认使用 DeepSeek。
+
+切回 DeepSeek 时，设置 `EDAGENT_PROVIDER=deepseek`、`EDAGENT_MODEL=deepseek-flash`，并在本地提供 `DEEPSEEK_API_KEY`。切换后重新启动 CLI。
+
 ## DeepSeek 单次问答
 
 在根目录参照 [.env.example](.env.example) 创建本地 `.env`，填写 `DEEPSEEK_API_KEY`，或设置同名系统环境变量。已有环境变量优先。请勿提交或打印密钥。
 
 - `pnpm dev` 强制使用 Mock，不加载根目录 `.env`。`pnpm demo:live` 和 `pnpm test:live` 强制使用 DeepSeek，分别演示和测试一次短问答，每条命令都可能产生费用。显式模式优先于 `EDAGENT_PROVIDER`。
-- 默认模型为 `deepseek-flash`。设置 `EDAGENT_MODEL=deepseek-v4-pro` 可切换到当前 Pi 目录中的另一模型。请求超时由 `EDAGENT_TIMEOUT_MS` 控制，默认 120000 毫秒。
+- 默认模型为 `deepseek-flash`。选择 DeepSeek 时可设置 `EDAGENT_MODEL=deepseek-v4-pro`。当 `EDAGENT_PROVIDER=bailian` 时，固定使用 DeepSeek 的入口采用 `deepseek-flash`，百炼的模型 ID 只用于百炼调用。请求超时由 `EDAGENT_TIMEOUT_MS` 控制，默认 120000 毫秒。
 - 真实演示逐段显示回答，并报告运行 ID、耗时、首个可见文本延迟和 Token 统计。输入包含缓存部分，未知显示 `N/A`。按 Ctrl+C 可取消。配置或请求失败以非零状态退出，不回退 Mock。详见 [DeepSeek 接入与验收](docs/p0.3-deepseek.md)。
 
 ## 离线验收
@@ -65,10 +83,10 @@ pnpm dev
 
 - `build` 按 TypeScript 项目引用顺序编译到各包的 `dist/`。
 - `typecheck` 对应用、共享包、测试和辅助代码执行严格类型检查，无需先构建。
-- `test` 编译 TypeScript 测试到 `tests/dist/`，用 `node:test` 运行初始化、运行时及模拟 DeepSeek 请求的离线测试。在线测试单独存放。
+- `test` 编译 TypeScript 测试到 `tests/dist/`，用 `node:test` 运行初始化、运行时及模拟 DeepSeek 和百炼请求的离线测试。在线测试单独存放。
 - `test:pdf` 使用离线夹具、真实解析器和 Pi 循环。另用 `pnpm test:pdf:reference` 在具备只读 Lab 样本和 Git 标签的环境中核对两份规范。上述测试均不自动安装依赖。
 - `test:grid` 用合成 PDF 验证网格提取、查询、授权与 Pi。另用 `pnpm test:grid:reference` 在有 Lab 的环境中检查七个候选，保留 `.runtime/grid-reference-*/comparison.json` 和产物。单独执行 `pnpm test:live:grid` 会调用 DeepSeek，使用临时合成 PDF，可能收费。
-- `test:skills` 验证受信加载、隔离和 CLI。`test:inventory` 验证真实 Pi、离线 Mock、实际 PDF 工具与草稿。另用 `pnpm test:inventory:reference` 只读使用 Lab 的真实 PDF，在 `.runtime/inventory-reference-*/` 保留本地报告。单独执行 `pnpm test:live:inventory` 将临时合成样本的查询结果发给 DeepSeek，可能收费。
+- `test:skills` 验证受信加载、隔离和 CLI。`test:inventory` 验证真实 Pi、离线 Mock、实际 PDF 工具与草稿。另用 `pnpm test:inventory:reference` 只读使用 Lab 的真实 PDF，在 `.runtime/inventory-reference-*/` 保留本地报告。单独执行 `pnpm test:live:inventory` 将临时合成样本的查询结果发给配置的模型服务，可能收费。
 - `dev` 输出初始化 JSON 和一次 Mock 演示。确认 `project` 为 `EDAgent`、`pi.loaded` 为 `true`、两项 Pi 版本均为 `1.11.0`。随后应依次看到 `run.started`、`message.started`、两条 `message.delta`、`message.completed` 和 `run.completed`，最终文本为 `Hello from the Mock model.`，退出码为 `0`。
 
 直接执行 `node apps/template-agent/dist/index.js` 可以单独获取 P0.1 的初始化 JSON。生命周期、事件和模型接入说明见 [P0.2 运行时](docs/p0.2-runtime.md)。

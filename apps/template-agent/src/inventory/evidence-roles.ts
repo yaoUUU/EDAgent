@@ -2,7 +2,7 @@ import type { Candidate } from "../tools/pdf-protocol.js";
 import type { EvidenceRef } from "./model.js";
 import { covered, type Slice } from "./observations.js";
 
-export type FieldRole = "printed_page" | "title" | "number" | "code";
+export type FieldRole = "printed_page" | "title" | "number" | "code" | "placeholder";
 type Line = { text: string; offset: number; box?: number[] };
 export type EvidencePage = { physicalPage: number; height: number; lines: Line[]; candidates: Candidate[] };
 type Position = Pick<EvidenceRef, "textOffset" | "boundingBox" | "relatedCandidateId">;
@@ -27,6 +27,7 @@ function valueOnLine(line: Line, role: FieldRole, quote: string): number | undef
   const content = line.text.trim();
   const start = line.text.length - line.text.trimStart().length;
   if (role === "printed_page") return pagePattern.test(content) && content === quote ? start : undefined;
+  if (role === "placeholder") return /^[□○◯◇▢＿_ ]+$/u.test(content) && content === quote ? start : undefined;
   if (role === "code") return codePattern.test(content) && content === quote ? start : undefined;
   const heading = headingPattern.exec(content);
   if (!heading) return;
@@ -79,7 +80,7 @@ export function fieldPosition(page: EvidencePage, quote: string, windows: Slice[
       if (line !== page.lines.at(-1) || (line.box[1] + line.box[3]) / 2 < page.height * 0.85 ||
           page.candidates.some(c => overlaps(line.box!, c.boundingBox))) continue;
     } else {
-      relatedCandidateId = owner(line, page, role === "code" ? undefined : nextPage);
+      relatedCandidateId = owner(line, page, role === "code" || role === "placeholder" ? undefined : nextPage);
       if (!relatedCandidateId || !candidateIds.includes(relatedCandidateId)) continue;
     }
     positions.push({ textOffset: line.offset + Array.from(line.text.slice(0, index)).length, boundingBox: line.box,
@@ -91,7 +92,7 @@ export function fieldPosition(page: EvidencePage, quote: string, windows: Slice[
 // These are conservative cues for review routing only. Decision and category
 // remain separate model proposals and no category is inferred from a keyword.
 const categoryCues = {
-  engineering_record: /工程名称|施工单位|实测(?:值|记录)|验收意见|签[名字章]|\b(?:project|contractor|measured|signature)\b/i,
+  engineering_record: /工程名称|施工单位|验收项目|检查记录|抽样数量|实测(?:值|记录)|验收意见|签[名字章]|\b(?:project|contractor|measured|signature)\b/i,
   parameter_standard: /质量检验标准|允许(?:值|偏差)|检查方法|限值|\b(?:tolerance|specified limit|permissible)\b/i,
   classification: /分类|类别|索引|目录|\b(?:category|index|classification)\b/i,
   explanatory: /说明|示例|示意|图例|\b(?:example|legend|note)\b/i,

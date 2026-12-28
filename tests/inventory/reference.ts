@@ -23,7 +23,7 @@ async function audit(root: string, sample: Awaited<ReturnType<typeof runSample>>
   const dir = join(parent, inventoryArtifactId);
   const manifest = JSON.parse(await readFile(join(dir, "manifest.json"), "utf8"));
   const skill = skills.find(s => s.name === "engineering-form-inventory")!;
-  assert.partialDeepStrictEqual(manifest, { schemaVersion: 2, inventoryArtifactId, requestedScope: scope, scope,
+  assert.partialDeepStrictEqual(manifest, { schemaVersion: 3, inventoryArtifactId, requestedScope: scope, scope,
     missingPages: [], status: "draft", sourceSha256,
     skillName: skill.name, skillVersion: skill.version, skillSourceHash: skill.sourceHash });
   const draft: InventoryDraft = await checked(join(dir, "inventory.json"), manifest.fileSha256["inventory.json"]);
@@ -33,7 +33,7 @@ async function audit(root: string, sample: Awaited<ReturnType<typeof runSample>>
   assert.equal(draft.source.physicalPageCount, 201);
   assert.equal(draft.source.sourceSha256, sourceSha256);
   assert.equal(draft.status, "draft");
-  assert.partialDeepStrictEqual(draft, { schemaVersion: 2, requestedScope: scope, scope, missingPages: [] });
+  assert.partialDeepStrictEqual(draft, { schemaVersion: 3, requestedScope: scope, scope, missingPages: [] });
   assert.deepEqual(draft.pages.map(p => p.physicalPage), scope);
   assert.equal(draft.tables.length, result.tableCount);
   assert.equal(draft.fragments.length, result.fragmentCount);
@@ -83,8 +83,20 @@ async function audit(root: string, sample: Awaited<ReturnType<typeof runSample>>
   }
   if (scope[0] === 19) {
     assert.deepEqual(draft.pages.map(p => p.candidateCount), [1, 1]);
+    assert.deepEqual(draft.tables.map(t => [t.fillingCode, t.codePlaceholder]),
+      [["编号：010101", "□□□"], ["编号：010103", "□□□"]]);
+    assert.equal(reviews.filter(r => r.reasonCode === "placeholder").length, 2);
     assert.deepEqual(draft.tables.map(t => t.tableNumber), ["4.2.5", "4.4.5"]);
     assert.ok(draft.tables.every(t => t.category === "engineering_record" && t.shouldCreateTemplate === "yes"));
+  } else if (scope[0] === 47) {
+    assert.deepEqual(draft.pages.map(p => p.candidateCount), [1, 2]);
+    assert.deepEqual(draft.tables.map(t => [t.tableNumber, t.category, t.shouldCreateTemplate, t.fragmentIds]),
+      [["5.2.5", "engineering_record", "yes", ["p47-t0", "p48-t0"]],
+        ["5.3.4", "parameter_standard", "no", ["p48-t1"]]]);
+    assert.equal(draft.tables[0].continuationType, "untitled");
+    assert.equal(draft.links.length, 1);
+    assert.deepEqual(draft.links[0].support?.evidenceRefs.map(id => draft.evidence.find(e => e.evidenceId === id)?.cellId),
+      ["c128", "c2"]);
   } else {
     assert.deepEqual(draft.pages.map(p => p.candidateCount), [0, 2, 2, 2]);
     const parameter = draft.tables.find(t => t.fragmentIds.includes("p154-t0"));
@@ -102,7 +114,7 @@ async function audit(root: string, sample: Awaited<ReturnType<typeof runSample>>
     }
   }
   return { ...sample, scanArtifactId, pages: draft.pages.map(({ physicalPage, printedPage, candidateCount }) =>
-    ({ physicalPage, printedPage, candidateCount })), tables: draft.tables, reviews };
+    ({ physicalPage, printedPage, candidateCount })), tables: draft.tables, links: draft.links, reviews };
 }
 
 test("Lab DB33/T 1197 局部编目 · 真实 Pi / PDF / Grid + 离线 Mock", async t => {
@@ -115,7 +127,7 @@ test("Lab DB33/T 1197 局部编目 · 真实 Pi / PDF / Grid + 离线 Mock", asy
   await copyFile(join(lab, "experiments/EXP-002-DB33-1197/source/1197.pdf"), pdf);
   assert.equal(digest(await readFile(pdf)), sourceSha256);
   const samples: Awaited<ReturnType<typeof audit>>[] = [];
-  for (const scope of [[19, 23], [153, 154, 155, 156]]) {
+  for (const scope of [[19, 23], [47, 48], [153, 154, 155, 156]]) {
     await t.test("物理页 " + scope.join("、"), async sub => {
       const sample = await audit(root, await runSample(root, scope));
       samples.push(sample);

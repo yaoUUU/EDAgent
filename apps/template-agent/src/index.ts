@@ -1,15 +1,15 @@
 import { initialize } from "@edagent/harness";
 import { checkPiDependencies } from "@edagent/pi-adapter";
 import { runCli } from "./cli.js";
-import { app, createTemplateSession, createTemplateAgent, type ProviderMode } from "./config.js";
+import { app, createTemplateSession, createTemplateAgent, providerLabels, type ProviderMode } from "./config.js";
 
 const question = "请用一句话说明检验批质量验收记录的用途。";
 
 async function runDemo(mode?: ProviderMode) {
   const { runtime, provider, model } = createTemplateAgent(mode);
-  const live = provider === "deepseek";
+  const live = provider !== "mock";
   console.log(`${app.project} · ${app.name}\n${app.title}\n`);
-  console.log(`Runtime: Pi Agent Core\nProvider: ${live ? "DeepSeek" : "Mock"}\nModel: ${model}\nStatus: Ready`);
+  console.log(`Runtime: Pi Agent Core\nProvider: ${providerLabels[provider]}\nModel: ${model}\nStatus: Ready`);
   if (live) console.log(`\n用户：\n${question}\n\nEDAgent：`);
 
   let streamed = false;

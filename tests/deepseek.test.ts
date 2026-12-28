@@ -55,6 +55,15 @@ test("uses the Pi catalog and prioritizes explicit live mode and OS environment 
   assert.match(override.stdout, /Model: deepseek-flash/);
 });
 
+test("a pinned DeepSeek entry point uses its default model when Bailian is selected", () => {
+  const result = demo("fixture", "", {
+    EDAGENT_PROVIDER: "bailian", EDAGENT_MODEL: "qwen4-max",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Provider: DeepSeek\nModel: deepseek-flash\nStatus: Ready/);
+  assert.match(result.stdout, /Status: Completed/);
+});
+
 test("configuration defaults to offline, enforces mode and validates the timer range", async () => {
   const defaults = createTemplateAgent(undefined, {});
   assert.equal(defaults.provider, "mock");

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type {
   AgentAdapter, AgentUsage, RunControl, ToolData, ToolResult, ToolStatus,
-  AgentEventData, AgentMessageEvent,
+  AgentEventData, AgentMessage, AgentMessageEvent,
   AgentEventListener,
   AgentOutcome,
   AgentRunResult,
@@ -14,18 +14,20 @@ import { ToolRegistry } from "./tools.js";
 
 interface ToolTarget { name: string; args: ToolData }
 
-/** Bind the reply to a read in this run. Only the model can request a prerequisite. */
+/** Bind the reply to a tool result in this run. Only the model can request a prerequisite. */
 export interface RequiredTool {
   name: string;
   /** Let the model plan its own intermediate calls before a required final write. */
   allowOtherTools?: boolean;
   /** Set to false for side effects which must be explicitly dispatched by the model. */
   recover?: boolean;
+  /** Deliver the verified result as soon as this required tool commits a write. */
+  completeOnCommit?: boolean;
   readonly args: ToolData | undefined;
   /** After checking the original schema and target, constrain optional inputs for both call paths. */
   bindArgs?(args: ToolData): ToolData;
   readonly prerequisite?: ToolTarget;
-  answer(result: ToolResult | undefined): AgentOutcome;
+  answer(result: ToolResult | undefined, modelReply?: AgentMessage): AgentOutcome;
 }
 
 function matches(expected: ToolData | undefined, args: unknown): boolean {
@@ -97,6 +99,7 @@ export function createAgentRuntime(adapter: AgentAdapter, options: RuntimeOption
     let cleanupFailed = false;
     let required: RequiredTool | undefined;
     let observed: ToolResult | undefined;
+    let finalToolOutcome: AgentOutcome | undefined;
     let call: { name: string; id: string; args: unknown; start: number; result?: ToolResult } | undefined;
     function publish(status: ToolStatus) {
       if (!call) return;
@@ -118,6 +121,7 @@ export function createAgentRuntime(adapter: AgentAdapter, options: RuntimeOption
     }
     const control: RunControl = {
       tools: registry.list(), context: options.references?.context(),
+      finalToolOutcome: () => finalToolOutcome,
       modelStart() {
         signal.throwIfAborted();
         modelRequests++;
@@ -135,7 +139,7 @@ export function createAgentRuntime(adapter: AgentAdapter, options: RuntimeOption
         }
       },
       toolStart(name, id, args) {
-        if (signal.aborted) return;
+        if (signal.aborted || finalToolOutcome) return;
         if (toolCalls >= (options.maxToolCalls ?? 8)) return controller.abort(limit);
         toolCalls++;
         call = { name, id, args, start: performance.now() };
@@ -169,7 +173,11 @@ export function createAgentRuntime(adapter: AgentAdapter, options: RuntimeOption
           cleanupFailed = true;
           controller.abort();
         }
-        if (result.ok && result.committedId) committedIds.add(result.committedId);
+        if (result.ok && result.committedId) {
+          committedIds.add(result.committedId);
+          if (!signal.aborted && required?.completeOnCommit && target === required)
+            finalToolOutcome = required.answer(result);
+        }
         return result;
       },
       toolEnd() {
@@ -207,7 +215,7 @@ export function createAgentRuntime(adapter: AgentAdapter, options: RuntimeOption
             finally { control.toolEnd(); }
           }
           if (!signal.aborted) {
-            outcome = required.answer(observed);
+            outcome = finalToolOutcome ?? required.answer(observed, outcome.message);
             if (outcome.status === "completed") {
               publishMessage({ type: "message.started", payload: { role: "assistant" } });
               publishMessage({ type: "message.delta", payload: { text: outcome.message.text } });

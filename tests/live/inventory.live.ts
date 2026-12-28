@@ -5,15 +5,16 @@ import { join } from "node:path";
 import test from "node:test";
 import type { AgentEvent, ToolContext, ToolData, ToolResult } from "#contracts";
 import { createAgentRuntime, createAgentSession } from "#harness";
-import { createDeepSeekProvider, createPiAdapter } from "#pi-adapter";
-import { createWorkspace, skills, systemPrompt, type InventoryDraft, type Proposal, type ReviewItem } from "#template-config";
+import { createPiAdapter } from "#pi-adapter";
+import { createModelConfiguration, createWorkspace, skills, systemPrompt, type InventoryDraft, type Proposal, type ReviewItem } from "#template-config";
 import { workspace } from "../fixtures/workspace.js";
 import { assertBusinessSuggestion, assertCorrectedReference, assertReplyPhysicalPage, examples, inventoryAcceptancePrompt,
   seededCell, submitTool as submit, type InventoryTrace } from "../inventory/acceptance.js";
 
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
-for (const example of examples) test("DeepSeek " + example.label, async t => {
+for (const example of examples) test("在线编目 " + example.label, async t => {
+  const { source: provider, sanitize, modelTimeoutMs } = createModelConfiguration(undefined, process.env, true);
   // Never use EDAGENT_WORKSPACE_DIR or the Lab reference PDFs in this paid test.
   const { root, input, names } = await workspace(t);
   const file = join(input, names[0]);
@@ -21,20 +22,21 @@ for (const example of examples) test("DeepSeek " + example.label, async t => {
   await writeFile(file, source);
   await unlink(join(input, names[1]));
   const sourceSha256 = digest(source);
-  const key = process.env.DEEPSEEK_API_KEY?.trim() ?? "";
-  const provider = createDeepSeekProvider(key, process.env.EDAGENT_MODEL?.trim());
-  const local = createWorkspace(root, 10, text => text.replaceAll(key, "[已隐藏]"));
+  const local = createWorkspace(root, 10, sanitize);
   const { registry } = local;
   const trace: InventoryTrace[] = [];
+  const committedWrites = new Map<string, ToolData>();
   const execute = registry.execute.bind(registry);
   // Record the model's proposal and forward its arguments unchanged.
-  t.mock.method(registry, "execute", (name: string, args: unknown, ctx: ToolContext, timeout?: number) => {
+  t.mock.method(registry, "execute", async (name: string, args: unknown, ctx: ToolContext, timeout?: number) => {
     if (name === submit && registry.accepts(name, args))
       trace.push({ type: "proposal", callId: ctx.toolCallId, args: structuredClone(args) as ToolData & Proposal });
-    return execute(name, args, ctx, timeout);
+    const result = await execute(name, args, ctx, timeout);
+    if (name === submit && result.ok && result.committedId) committedWrites.set(ctx.toolCallId, result.data);
+    return result;
   });
 
-  // Observe the actual ToolResults passed back to DeepSeek, independently of
+  // Observe the actual ToolResults passed back to the model, independently of
   // the terminal text and any final answer rendered from a committed artifact.
   const responses = new Map<string, { name: string; result: ToolResult }>();
   const adapter = createPiAdapter({ systemPrompt }, { ...provider, streamFn(model, request, options) {
@@ -46,8 +48,8 @@ for (const example of examples) test("DeepSeek " + example.label, async t => {
     }
     return provider.streamFn(model, request, options);
   } });
-  const raw = t.mock.method(adapter, "run");
-  const session = createAgentSession(createAgentRuntime(adapter, { ...local, maxToolCalls: example.maxToolCalls, modelTimeoutMs: 120000 }));
+  const session = createAgentSession(createAgentRuntime(adapter, { ...local,
+    maxToolCalls: example.maxToolCalls, modelTimeoutMs, sanitize }));
   t.after(() => session.dispose());
   const events: AgentEvent[] = [];
   session.subscribe(e => { events.push(e); });
@@ -56,14 +58,14 @@ for (const example of examples) test("DeepSeek " + example.label, async t => {
   const ends = events.filter(e => e.type === "tool.completed");
   const loads = ends.filter(e => e.payload.toolName === "load_skill" && e.payload.metadata?.alreadyLoaded === false);
   const failures = events.filter(e => e.type === "tool.failed");
-  const draftSuggestions = [...responses.values()].flatMap(({ name, result }) =>
-    name === submit && result.ok ? [result.data.tables] : []);
-  t.diagnostic(JSON.stringify({ model: run.model, status: run.status, modelRequests: run.modelRequests,
+  const draftSuggestions = [...committedWrites.values()].map(data => data.tables);
+  t.diagnostic(JSON.stringify({ provider: run.provider, model: run.model, status: run.status, modelRequests: run.modelRequests,
     toolCalls: run.toolCalls, tools: starts.map(e => e.payload.toolName), errors: failures.map(e => e.payload.error),
     skillLoads: loads.length, proposalCount: trace.filter(event => event.type === "proposal").length, draftSuggestions,
     usage: run.usage, durationMs: run.metrics.durationMs }));
   if (run.status !== "completed") assert.fail(run.error.code);
-  assert.equal(run.provider, "deepseek");
+  assert.equal(run.provider, provider.model.provider);
+  assert.equal(run.model, provider.model.id);
   assert.equal(starts.length, run.toolCalls);
   assert.equal(run.coverage.totalTokens, run.modelRequests);
   assert.ok(run.usage?.totalTokens && run.toolCalls <= example.maxToolCalls);
@@ -78,14 +80,18 @@ for (const example of examples) test("DeepSeek " + example.label, async t => {
   const loaded = successful("load_skill")[0];
   assert.ok(typeof loaded?.instructions === "string" && loaded.instructions.includes(submit));
   assert.equal(loaded.sourceHash, skill.sourceHash);
-  for (const tool of skill.requiredTools) assert.ok(successful(tool).length, tool);
-  const submissions = successful(submit);
-  assert.equal(submissions.length, 1);
-  const result = submissions[0];
+  for (const tool of skill.requiredTools) {
+    if (tool !== submit) assert.ok(successful(tool).length, tool);
+  }
+  assert.equal(successful(submit).length, 0, "delivery must end without another model request");
+  assert.equal(committedWrites.size, 1);
+  const [[committedCallId, result]] = [...committedWrites.entries()];
   const { inventoryArtifactId } = result;
   assert.ok(typeof inventoryArtifactId === "string" && run.committedIds.includes(inventoryArtifactId));
   const write = ends.find(e => e.payload.toolName === submit && e.payload.committedId === inventoryArtifactId);
   assert.ok(write);
+  assert.equal(write.payload.toolCallId, committedCallId);
+  assert.equal(starts.at(-1)?.payload.toolCallId, committedCallId);
   let correction;
   if (example.correction) {
     assert.ok(failures.some(e => e.payload.toolName === submit && e.payload.error === "evidence_mismatch"));
@@ -96,11 +102,9 @@ for (const example of examples) test("DeepSeek " + example.label, async t => {
     assert.ok(!failures.some(event => event.payload.toolName === submit));
   }
   assert.deepEqual(run.committedIds, ends.flatMap(e => e.payload.committedId ?? []));
-  const reply = await raw.mock.calls[0].result;
-  assert.ok(reply?.status === "completed");
-  assert.ok(reply.message.text.includes(inventoryArtifactId));
-  assertReplyPhysicalPage(reply.message.text, 1);
-  assert.match(reply.message.text, /题名|标题/);
+  assert.ok(run.message.text.includes(inventoryArtifactId));
+  assertReplyPhysicalPage(run.message.text, 1);
+  assert.match(run.message.text, /题名|标题/);
   assert.ok(/复核|待核|未决|待确认|待查/.test(run.message.text));
 
   const artifacts = join(root, "artifacts");
@@ -111,7 +115,7 @@ for (const example of examples) test("DeepSeek " + example.label, async t => {
     return JSON.parse(bytes.toString("utf8"));
   };
   const manifest = JSON.parse(await readFile(join(artifacts, inventoryArtifactId, "manifest.json"), "utf8"));
-  assert.partialDeepStrictEqual(manifest, { schemaVersion: 2, inventoryArtifactId, sourceSha256, requestedScope: [1],
+  assert.partialDeepStrictEqual(manifest, { schemaVersion: 3, inventoryArtifactId, sourceSha256, requestedScope: [1],
     scope: [1], missingPages: [], status: "draft",
     skillName: skill.name, skillVersion: skill.version, skillSourceHash: skill.sourceHash });
   const draft: InventoryDraft = await checked(inventoryArtifactId, "inventory.json", manifest.fileSha256["inventory.json"]);

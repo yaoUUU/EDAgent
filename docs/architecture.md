@@ -92,6 +92,10 @@ Template Agent 新增 `extract_pdf_grid`、`get_pdf_grid`。文件身份、候�
 
 共享契约扩展封闭对象和有界数组参数。Harness 递归复核原始输入，允许工具补充安全的审计字段。要求最终写入时，模型仍可规划中间步骤，写操作不会由 Harness 自动补调。应用根据真实提交结果交付回复。Pi Adapter 用现有 JSON 参数类型支持结构化 Mock 调用。详见[数据结构、权限、限制和验收](p0.7.3.1-inventory-skill.md)。
 
+## P0.7.3.2 局部归属与分项证据
+
+Template Agent 的 inventory 模块将物理页、网格片段、逻辑表和制模建议分别建模。Skill 指导 Agent 选取证据和提出关系。validate.ts 复查来源、格位和已见文字，findings.ts 把分项引用绑定到本表或关系两端，检查归并链与唯一归属。原有发布器校验原件并原子保存 Schema 3 草稿、复核清单及清单摘要。保留独立网格和重复表头，所有归并都需复核。详见[契约与验证](p0.7.3.2-inventory.md)。
+
 ## 后续演进
 
 仅在实际需求出现时增加 `packages/skill-manager`、`packages/connector` 或 `packages/storage`。禁止预建空模块，保留已有符合约定的目录。

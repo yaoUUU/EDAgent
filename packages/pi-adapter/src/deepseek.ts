@@ -1,5 +1,6 @@
 import { deepseekProvider } from "@earendil-works/pi-ai/providers/deepseek";
 import type { PiModelProvider } from "./adapter.js";
+import { createCredentialFilter } from "./credential-filter.js";
 
 export function createDeepSeekProvider(apiKey: string, modelId = "deepseek-flash"): PiModelProvider {
   const key = apiKey.trim();
@@ -14,18 +15,7 @@ export function createDeepSeekProvider(apiKey: string, modelId = "deepseek-flash
   }
   return {
     model,
-    createTextFilter() {
-      let pending = "";
-      return (chunk, final) => {
-        // Retain only a possible key prefix until the next delta resolves it.
-        const text = (pending + chunk).replaceAll(key, "[已隐藏]");
-        let keep = final ? 0 : Math.min(key.length - 1, text.length);
-        while (keep > 0 && !text.endsWith(key.slice(0, keep))) keep--;
-        const split = text.length - keep;
-        pending = text.slice(split);
-        return text.slice(0, split);
-      };
-    },
+    createTextFilter: () => createCredentialFilter(key),
     streamFn: (_, context, options) =>
       provider.streamSimple(model, context, { ...options, apiKey: key, maxRetries: 0 }),
   };

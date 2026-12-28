@@ -16,6 +16,7 @@ const skillInfo = skills.find(s => s.name === skillName)!;
 // Keep a small set of notes per sample across turns, separate from Pi's chat history.
 function sample(scope: number[]) {
   const pages: Proposal["pages"] = [], tables: Proposal["tables"] = [], headings: Heading[] = [];
+  const links: NonNullable<Proposal["links"]> = [];
   let scanArtifactId: string;
   let draft: ToolData | undefined;
 
@@ -52,9 +53,21 @@ function sample(scope: number[]) {
       assert.equal(grid.candidateId, candidateId);
       const { gridArtifactId } = grid;
       assert.ok(typeof gridArtifactId === "string");
-      const head = yield { name: "get_pdf_grid", arguments: { gridArtifactId, mode: "cells", limit: 8 } };
+      const head = yield { name: "get_pdf_grid", arguments: { gridArtifactId, mode: "cells", limit: Math.min(8, Number(grid.cellCount) - 1) } };
       assert.ok(Array.isArray(head.cells) && head.cells.length < Number(grid.cellCount));
       const cells: Cell[] = head.cells;
+      const signature = cells.find(c => c.text.includes("项目专业质量检查员"));
+      const previous = tables.at(-1);
+      const last = previous?.fragments.at(-1);
+      const signer = last?.additionalCells?.find(c => c.quote.includes("专业工长"));
+      if (signature && previous && last && signer && cells.some(c => c.text.includes("监理单位"))) {
+        previous.fragments.push({ candidateId, gridArtifactId, cellId: signature.cellId, quote: signature.text });
+        previous.continuationType = "untitled";
+        links.push({ from: last.candidateId, to: candidateId, outcome: "merge",
+          support: { reason: "前页末行工长签署，页首质量检查员签署后接监理单位",
+            refs: [last.candidateId + ":" + signer.cellId, candidateId + ":" + signature.cellId] } });
+        continue;
+      }
       const form = cells.find(c => c.text.includes("施工单位"));
       const standard = cells.find(c => c.text.includes("检查方法"));
       const category = form ? "engineering_record" : standard ? "parameter_standard" : "unknown";
@@ -81,15 +94,24 @@ function sample(scope: number[]) {
       }
       assert.ok(cell?.text);
       const supportingCell = form ?? standard;
-      const additionalCells = supportingCell && supportingCell.cellId !== cell.cellId
+      let additionalCells = supportingCell && supportingCell.cellId !== cell.cellId
         ? [{ cellId: supportingCell.cellId, quote: supportingCell.text }] : undefined;
-      tables.push({ category, shouldCreateTemplate: form ? "yes" : standard ? "no" : "undecided",
+      if (form && lines.at(-2)?.includes("专业工长")) {
+        const end = yield { name: "get_pdf_grid", arguments: { gridArtifactId, mode: "cells",
+          offset: Number(grid.cellCount) - 1, limit: 1 } };
+        assert.ok(Array.isArray(end.cells));
+        additionalCells = [{ cellId: end.cells[0].cellId, quote: end.cells[0].text }];
+      }
+      const refs = [candidateId + ":" + (supportingCell ?? cell).cellId];
+      tables.push({ classificationBasis: { reason: form ? "施工信息及验收题名" : standard ? "检验方法与标准题名" : "缺题", refs },
+        templateBasis: { reason: form ? "需填写施工主体" : standard ? "查阅检测方法" : "用途不明", refs },
+        category, shouldCreateTemplate: form ? "yes" : standard ? "no" : "undecided",
         fragments: [{ candidateId, gridArtifactId, cellId: cell.cellId, quote: cell.text,
           ...(additionalCells && { additionalCells }) }],
-        ...heading, ...(code ? { fillingCode: code } : {}), ...notes });
+        ...heading, ...(code ? { fillingCode: code, codePlaceholder: lines.find(s => /^□+$/.test(s)) } : {}), ...notes });
     }
     if (physicalPage !== scope.at(-1)) return "已查验物理页 " + physicalPage + "，尚未提交草稿。";
-    draft = yield { name: "submit_inventory_draft", arguments: { scanArtifactId, pages, tables } };
+    draft = yield { name: "submit_inventory_draft", arguments: { scanArtifactId, pages, tables, links } };
     assert.equal(draft.status, "draft");
     assert.deepEqual(draft.scope, scope);
     return "物理页 " + scope.join("、") + " 的局部草稿已保存，待复核 " + draft.reviewCount + " 项。";
@@ -127,7 +149,14 @@ export async function runSample(root: string, scope: number[]) {
     }
     return mock.streamFn(model, ctx, opts);
   } });
-  const session = createAgentSession(createAgentRuntime(adapter, createWorkspace(root, 20, s => s)));
+  const local = createWorkspace(root, 20, s => s);
+  const execute = local.registry.execute.bind(local.registry);
+  local.registry.execute = async (...args) => {
+    const result = await execute(...args);
+    if (args[0] === "submit_inventory_draft" && result.ok) assert.equal(script.next(result.data).done, true);
+    return result;
+  };
+  const session = createAgentSession(createAgentRuntime(adapter, local));
   session.subscribe(e => { events.push(e); });
   try {
     for (const page of scope) {
@@ -142,7 +171,7 @@ export async function runSample(root: string, scope: number[]) {
       assert.equal(trace.at(-1)?.type, "run.completed");
       assert.equal(completed.length, run.toolCalls);
       assert.ok(run.toolCalls <= 8);
-      assert.equal(run.modelRequests, run.toolCalls + 1);
+      assert.equal(run.modelRequests, run.toolCalls + (page === scope.at(-1) ? 0 : 1));
       assert.deepEqual(run.committedIds, completed.flatMap(e => e.payload.committedId ?? []));
       const loads = completed.filter(e => e.payload.toolName === "load_skill");
       assert.equal(loads.length, 1);

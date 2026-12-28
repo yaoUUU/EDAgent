@@ -40,7 +40,7 @@ test("the online acceptance assertions reject blind retries, pre-error evidence 
 test("online acceptance requires both the expected category and the independent template suggestion", () => {
   const expected = { category: "parameter_standard", shouldCreateTemplate: "no" } as const;
   const table: BusinessTable = {
-    ...expected, tableId: "t1", title: null, tableNumber: null, fillingCode: null, physicalPages: [1],
+    ...expected, tableId: "t1", codePlaceholder: null, identityEvidenceRefs: [], classificationBasis: null, templateBasis: null, title: null, tableNumber: null, fillingCode: null, physicalPages: [1],
     printedPages: [null], fragmentIds: ["p1-t0"], isCrossPage: false, continuationType: "none",
     decisionStatus: "needs_review", evidenceRefs: [], reviewReasons: ["missing_title"],
   };
@@ -65,6 +65,9 @@ for (const example of examples) test("online PDF fixture supports the offline ex
   const cell = read.cells.find(c => c.text === example.expectedQuote);
   assert.ok(cell);
   Object.assign(draft.tables[0].fragments[0], { cellId: cell.cellId, quote: cell.text });
+  const refs = ["p1-t0:" + cell.cellId];
+  draft.tables[0].classificationBasis = { reason: "原格业务字段", refs };
+  draft.tables[0].templateBasis = { reason: example.shouldCreateTemplate === "yes" ? "填写项目" : "查询偏差", refs };
   const { draft: artifact, reviews } = await f.saved(draft);
   assertBusinessSuggestion(artifact.tables[0], example);
   assert.deepEqual(reviews.map(r => r.reasonCode), ["missing_title"]);

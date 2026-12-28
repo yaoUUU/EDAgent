@@ -26,12 +26,53 @@ test("grid anomalies remain visible even when the model omits the candidate or i
   }
 });
 
+test("review retains observed quotes beside missing grid slots independently of the model's findings", async t => {
+  const outlines = "40 600 m 40 690 l 200 690 l 200 647 l 120 647 l 120 600 l h S\n" +
+    "40 647 m 120 647 l S\n120 647 m 120 690 l S\nBT /F 10 Tf 46 663 Td (Project) Tj ET\n";
+  for (const text of ["Review me", "FAKE-SECRET"]) {
+    const f = await prepare(t, pdf({ text: "Quality Record",
+      commands: outlines + "BT /F 10 Tf 46 622 Td (" + text + ") Tj ET" }));
+    await f.load();
+    await f.page(1);
+    const grid = await f.extract();
+    const top = await f.cells(grid, { rowStart: 0, rowEnd: 0 });
+    assert.ok(Array.isArray(top.cells));
+    const project = top.cells.find(cell => cell.text === "Project");
+    assert.ok(project, JSON.stringify(top.cells));
+    const args = { scanArtifactId: f.artifactId, pages: [{ physicalPage: 1 }], tables: [{
+      category: "engineering_record", shouldCreateTemplate: "yes",
+      fragments: [{ candidateId: "p1-t0", gridArtifactId: grid, cellId: project.cellId, quote: project.text }],
+    }] };
+    const before = await f.saved(args);
+    assert.deepEqual(before.draft.evidence.filter(e => e.evidenceType === "cell").map(e => e.quote), ["Project"]);
+    const row = await f.cells(grid, { rowStart: 1, rowEnd: 1 });
+    assert.ok(Array.isArray(row.cells) && row.cells.length === 1);
+    const cellId = row.cells[0].cellId;
+    const saved = await f.saved(args);
+    const extra = saved.draft.evidence.find(e => e.cellId === cellId);
+    assert.doesNotMatch(JSON.stringify(saved.draft), /FAKE-SECRET/);
+    if (text === "FAKE-SECRET") {
+      assert.equal(extra, undefined);
+      continue;
+    }
+    assert.partialDeepStrictEqual(extra, { quote: text, gridArtifactId: grid, candidateId: "p1-t0", textOffset: 0 });
+    assert.ok(extra);
+    assert.ok(saved.reviews.some(r => r.reasonCode === "grid_needs_review" && r.evidenceRefs.includes(extra.evidenceId)));
+    assert.ok(!saved.draft.tables[0].evidenceRefs.includes(extra.evidenceId));
+    const invalid = { ...args, tables: [{ ...args.tables[0], fragments: [{ ...args.tables[0].fragments[0],
+      cellId, quote: "wrong" }] }] };
+    assert.deepEqual(await f.execute(submit, invalid), { ok: false, error: "evidence_mismatch" });
+  }
+});
+
 test("verified observations become a partial ledger, with independent decisions and no fabricated source identity", async t => {
   const f = await prepare(t);
   await f.load();
   for (const p of [1, 2, 3]) await f.page(p);
   const head = await f.fragment(), other = await f.fragment(1, 1), tail = await f.fragment(2);
-  const proposal = { scanArtifactId: f.artifactId, pages: [{ physicalPage: 2, printedPage: "xii" },
+  const proposal = { links: [{ from: head.candidateId, to: tail.candidateId, outcome: "merge",
+    support: { reason: "项目字段后接数值", refs: ["p1-t0:c1", "p2-t0:c1"] },
+    against: { reason: "另有测量题名", refs: ["p2-t0:c1"] } }], scanArtifactId: f.artifactId, pages: [{ physicalPage: 2, printedPage: "xii" },
     { physicalPage: 1, printedPage: "ix" }, { physicalPage: 3 }], tables: [
     { fragments: [head, tail], category: "engineering_record", shouldCreateTemplate: "no",
       title: "Quality Record", tableNumber: "R7", fillingCode: "Code A-3", continuationType: "untitled" },
@@ -90,8 +131,10 @@ test("literal matches without the right role or grid ownership remain review evi
 
   const verified = await f.saved({ scanArtifactId: f.artifactId, pages: [{ physicalPage: 1, printedPage: "ix" }],
     tables: [{ title: "Quality Record", tableNumber: "R7", fillingCode: "Code A-3",
-      category: "engineering_record", shouldCreateTemplate: "yes", fragments: [left] },
-    { title: "Limits", tableNumber: "R8", category: "parameter_standard", shouldCreateTemplate: "no", fragments: [right] }] });
+      category: "engineering_record", shouldCreateTemplate: "yes", fragments: [left],
+      classificationBasis: { reason: "项目记录", refs: ["p1-t0:c1"] }, templateBasis: { reason: "项目需填写", refs: ["p1-t0:c1"] } },
+    { title: "Limits", tableNumber: "R8", classificationBasis: { reason: "限值与偏差", refs: ["p1-t1:c1"] },
+      templateBasis: { reason: "供查阅", refs: ["p1-t1:c1"] }, category: "parameter_standard", shouldCreateTemplate: "no", fragments: [right] }] });
   assert.equal(verified.draft.pages[0].printedPage, "ix");
   assert.deepEqual(verified.draft.tables.map(table => [table.title, table.tableNumber, table.decisionStatus]),
     [["Quality Record", "R7", "agent_suggested"], ["Limits", "R8", "agent_suggested"]]);

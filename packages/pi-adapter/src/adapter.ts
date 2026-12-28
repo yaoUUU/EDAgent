@@ -100,7 +100,8 @@ export function createPiAdapter({ systemPrompt }: AgentConfig, provider: PiModel
             return message;
           return { ...message, content: [{ type: "text", text: JSON.stringify({ ok: false, error }) }] };
         }),
-        finishTurn: async () => signal.aborted ? { action: "end" } : undefined,
+        beforeToolCall: async () => control?.finalToolOutcome?.() ? { block: true } : undefined,
+        finishTurn: async () => signal.aborted || control?.finalToolOutcome?.() ? { action: "end" } : undefined,
         streamFn(...args) {
           signal.throwIfAborted();
           control?.modelStart();
@@ -158,6 +159,8 @@ export function createPiAdapter({ systemPrompt }: AgentConfig, provider: PiModel
         if (signal.aborted) {
           return { status: "cancelled", error: { code: "cancelled", message: "已取消本次运行。" }, usage };
         }
+        const delivered = control?.finalToolOutcome?.();
+        if (delivered) return delivered;
         if (finalMessage?.stopReason === "stop") {
           return { status: "completed", message: toMessage(finalMessage, createTextFilter), usage };
         }

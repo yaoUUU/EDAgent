@@ -27,6 +27,8 @@ const categories = { engineering_record: "工程填写表", parameter_standard: 
   classification: "分类或索引表", explanatory: "说明表", unknown: "类别待判断" };
 const decisions = { yes: "建议制作模板", no: "建议不制模", undecided: "是否制模待判断" };
 const reasons: Record<string, string> = {
+  placeholder: "编号占位符待核对",
+  missing_basis: "判断依据不全", decision_conflict: "分类与制模用途需核对", merge_conflict: "归并存在争议",
   scan_failed: "页面扫描失败", no_grid: "未检出网格", page_warning: "页面解析警告", unassigned: "片段归属未定",
   grid_needs_review: "网格结构异常", agent_question: "模型提出疑问", missing_title: "标题未核实",
   separate_title: "题名或编号与表体分离", number_conflict: "同号冲突", unknown_category: "类别未定",
@@ -34,11 +36,18 @@ const reasons: Record<string, string> = {
   unverified_field: "引文角色或归属待核实", insufficient_classification_evidence: "分类依据不足",
 };
 type Summary = Pick<BusinessTable, "fragmentIds" | "category" | "shouldCreateTemplate" | "decisionStatus">;
+const draftWriteAction = "提交|保存|生成|形成|创建|写入";
+const draftObject = "(?:(?:局部|编目|的)*(?:草稿|结果|清单))";
+const postDraftAction = new RegExp(
+  "(?:" + draftWriteAction + ")(?:" + draftObject + ")?(?:成功|完成|完毕|好)?" +
+  "(?:(?:之后|以后|后)[,，。;；]?(?:然后|随后|接着|再)?|[,，。;；]?(?:然后|随后|接着|再))" +
+  "[,，。;；]?[^,，。;；！？!?\\r\\n]",
+);
 
 function requestsDraftWrite(input: string): boolean {
   const text = input.normalize("NFKC").replace(/[^\S\r\n]+/g, "");
   if (!text.includes("编目")) return false;
-  const action = "提交|保存|生成|形成|创建|写入";
+  const action = draftWriteAction;
   const actionWithObject = "(?:(?:把|将)[^，,。；;！？!?\r\n]{1,24})?(?:" + action + ")";
   const refusesWrite = new RegExp(
     "(?:取消|禁止|请勿|勿|不要|不用|不必|不需要|无需|别|不)" +
@@ -60,9 +69,10 @@ function requestsDraftWrite(input: string): boolean {
 // A delivery constraint only. It never selects a skill, schedules a call or retries a write.
 export function draftDelivery(input: string): RequiredTool | undefined {
   if (!requestsDraftWrite(input)) return;
+  const hasFollowUp = postDraftAction.test(input.normalize("NFKC").replace(/\s+/g, ""));
   return {
-    name: toolName, args: {}, recover: false, allowOtherTools: true,
-    answer(result) {
+    name: toolName, args: {}, recover: false, allowOtherTools: true, completeOnCommit: !hasFollowUp,
+    answer(result, modelReply) {
       if (!result?.ok) return { status: "failed", error: { code: result?.error ?? "invalid_result",
         message: "没有取得通过校验的编目草稿，请确认文件、物理页和证据引用。" } };
       const d = result.data;
@@ -77,6 +87,7 @@ export function draftDelivery(input: string): RequiredTool | undefined {
       }
       if (d.reviewCount) lines.push("待复核原因包括" + (d.reviewCodes as string[]).map(code => reasons[code] ?? code).join("、") +
         "。逐项依据见 review-items.json。");
+      if (hasFollowUp && modelReply?.text.trim()) lines.push("", "后续操作回复", modelReply.text);
       return { status: "completed", message: { role: "assistant", text: lines.join("\n") } };
     },
   };
@@ -85,7 +96,9 @@ export function draftDelivery(input: string): RequiredTool | undefined {
 export function inventoryTool(access: Access): ToolDefinition {
   return {
     name: toolName, parameters: draftSchema, awaitCleanup: true,
-    description: "校验并保存指定物理页的局部编目草稿。须在本轮先加载对应技能，引用实际查页及格内原文。只提交建议，证据与复核状态由程序核验。",
+    description: "校验并保存指定物理页的局部编目草稿。须在本轮先加载对应技能，引用实际查页及格内原文。" +
+      "links 只接受物理页码连续的片段对或同页片段对（同页禁止 merge）；不相邻物理页之间省略 links，分别提交各自的表。" +
+      "只提交建议，证据与复核状态由程序核验。",
     async execute(args, { runId, sessionId, signal }) {
       const skill = access.loaded(runId, sessionId);
       if (!skill) throw new ToolFailure("skill_required");

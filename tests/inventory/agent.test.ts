@@ -26,6 +26,13 @@ async function scenario(t: TestContext, maxToolCalls = 8, acceptanceSource?: Buf
     for (const file of names) await writeFile(join(dir, file), sample());
   }
   const ws = createWorkspace(root, 20, s => s);
+  const writes: ToolResult[] = [];
+  const execute = ws.registry.execute.bind(ws.registry);
+  t.mock.method(ws.registry, "execute", async (...args: Parameters<typeof execute>) => {
+    const result = await execute(...args);
+    if (args[0] === submit && result.ok) writes.push(result);
+    return result;
+  });
   const events: AgentEvent[] = [];
   const steps: MockModelStep[] = [];
   const mock = createMockModelProvider(steps);
@@ -89,12 +96,14 @@ async function scenario(t: TestContext, maxToolCalls = 8, acceptanceSource?: Buf
       assert.ok(Array.isArray(d.cells));
       const [a, b] = d.cells;
       const args = suggestion(artifactId, gridArtifactId);
+      Object.assign(args.tables[0], { classificationBasis: { reason: "项目记录", refs: [candidateId + ":" + a.cellId] },
+        templateBasis: { reason: "填写日期", refs: [candidateId + ":" + b.cellId] } });
       Object.assign(args.tables[0].fragments[0], { candidateId, cellId: a.cellId, quote: a.text,
         additionalCells: [{ cellId: b.cellId, quote: b.text }] });
       return step(submit, args);
     },
   ];
-  return { session, events, steps, prompts, replies, root, run, plan, registry: ws.registry,
+  return { session, events, steps, prompts, replies, writes, root, run, plan, registry: ws.registry,
     cycle: (prompt = input) => run(prompt, d => plan.shift()?.(d) ?? finish) };
 }
 
@@ -105,7 +114,7 @@ test("real Pi executes the seven-call workflow, publishes only verified facts an
   assert.equal(result.message.text.includes(invention), false);
   assert.ok(!JSON.stringify(s.events).includes(invention));
   assert.match(s.prompts[0], /engineering-form-inventory/);
-  assert.deepEqual([result.modelRequests, result.toolCalls, result.usage?.totalTokens], [8, 7, 8]);
+  assert.deepEqual([result.modelRequests, result.toolCalls, result.usage?.totalTokens], [7, 7, 7]);
   const actions = s.events.filter(e => e.type === "tool.completed");
   assert.deepEqual(actions.map(e => e.payload.toolName), ["load_skill", "list_workspace_files", "scan_pdf",
     "get_pdf_page", "extract_pdf_grid", "get_pdf_grid", submit]);
@@ -195,13 +204,13 @@ test("a narrower submission records requested and missing pages without treating
   assert.ok(run.message.text.includes(draftId));
   assert.match(run.message.text, /部分完成，未提交的请求物理页 3。/);
   assert.doesNotMatch(run.message.text, /整份规范/);
-  const last = s.replies.at(-1);
+  const last = s.writes.at(-1);
   assert.ok(last?.ok);
   assert.partialDeepStrictEqual(last.data, { status: "partial", scope: [1], missingPages: [3] });
   const dir = join(s.root, "artifacts", draftId);
   for (const file of ["manifest.json", "inventory.json"]) {
     const saved = JSON.parse(await readFile(join(dir, file), "utf8"));
-    assert.partialDeepStrictEqual(saved, { schemaVersion: 2, status: "partial", requestedScope: [1, 3],
+    assert.partialDeepStrictEqual(saved, { schemaVersion: 3, status: "partial", requestedScope: [1, 3],
       scope: [1], missingPages: [3] });
   }
 });
@@ -312,15 +321,70 @@ test("the call budget aborts before submission, keeps published parents and roll
   assert.ok(!s.prompts.at(-1)?.includes(run.committedIds[0]));
 });
 
-for (const status of ["cancelled", "failed"]) test("published inventory survives " + status + " without committing history", async t => {
+test("delivers the committed inventory at the budget boundary and skips tools after the write in the same batch", async t => {
+  const s = await scenario(t, 7);
+  const run = await s.run(input, data => {
+    const action = s.plan.shift()?.(data);
+    assert.ok(action && "calls" in action, "no further model request after submission");
+    if (action.calls[0].name === submit) {
+      action.calls.push({ id: randomUUID(), name: "get_pdf_grid", arguments: {
+        gridArtifactId: String(data.gridArtifactId), mode: "cells",
+      } });
+    }
+    return action;
+  });
+  assert.equal(run.status, "completed");
+  assert.equal(run.modelRequests, 7);
+  assert.equal(run.toolCalls, 7);
+  const tools = s.events.filter(e => e.type === "tool.started" || e.type === "tool.completed");
+  assert.equal(tools.length, 14);
+  assert.equal(tools.at(-1)?.payload.toolName, submit);
+  assert.equal(s.events.at(-1)?.type, "run.completed");
+  assert.equal(s.writes.length, 1);
+  assert.equal(run.committedIds.length, 3);
+  assert.ok(run.message.text.includes(run.committedIds[2]));
+  assert.equal(s.session.history().at(-1)?.content, run.message.text);
+});
+
+for (const followUp of ["。保存后再列出工作区文件。", "，然后列出工作区文件。"]) {
+  test("publishes the draft and then executes the requested follow-up " + followUp, async t => {
+    const s = await scenario(t);
+    let draftId: string | undefined;
+    let reply: string | undefined;
+    const run = await s.run(input.slice(0, -1) + followUp, data => {
+      const action = s.plan.shift()?.(data);
+      if (action) return action;
+      if (!draftId) {
+        assert.equal(typeof data.inventoryArtifactId, "string");
+        draftId = String(data.inventoryArtifactId);
+        return step("list_workspace_files", {});
+      }
+      assert.ok(Array.isArray(data.files) && data.files.length > 0);
+      reply = "工作区文件包括 " + data.files[0].name + "。";
+      return { chunks: [reply] };
+    });
+    assert.equal(run.status, "completed");
+    assert.equal(run.toolCalls, 8);
+    assert.equal(run.modelRequests, 9);
+    assert.ok(draftId && run.committedIds.includes(draftId));
+    assert.equal(s.writes.length, 1);
+    const toolEnds = s.events.filter(e => e.type === "tool.completed").map(e => e.payload.toolName);
+    assert.deepEqual(toolEnds.slice(-2), [submit, "list_workspace_files"]);
+    assert.ok(run.message.text.includes("已保存局部编目草稿 " + draftId));
+    assert.ok(reply && run.message.text.includes(reply));
+    assert.equal(s.session.history().at(-1)?.content, run.message.text);
+  });
+}
+
+test("published inventory survives cancellation without committing history", async t => {
   const s = await scenario(t);
-  if (status === "cancelled") s.session.subscribe(e => {
+  s.session.subscribe(e => {
     if (e.type === "tool.completed" && e.payload.toolName === submit) s.session.cancel();
   });
   const run = await s.run(input, d => s.plan.shift()?.(d) ?? { error: "model failure" });
-  assert.equal(run.status, status);
+  assert.equal(run.status, "cancelled");
   assert.equal(run.committedIds.length, 3);
-  assert.ok(run.status !== "completed" && run.error.message.includes(run.committedIds[2]));
+  assert.ok(run.error.message.includes(run.committedIds[2]));
   assert.deepEqual(s.session.history(), []);
   const draft = join(s.root, "artifacts", run.committedIds[2], "inventory.json");
   assert.equal(JSON.parse(await readFile(draft, "utf8")).status, "draft");
