@@ -120,6 +120,27 @@ def write_grid(page, unit, expected, output, info):
     return None
 
 
+def text_line_boxes(page, unit, text):
+    lines = text.split("\n")
+    if len(lines) > 4096 or not text.strip():
+        return None
+    try:
+        located = page.extract_text_lines(strip=False, return_chars=False)
+        indices = [(i, line) for i, line in enumerate(lines) if line.strip()]
+        if len(located) != len(indices) or any(item["text"] != line for item, (_, line) in zip(located, indices)):
+            return None
+        left, top = page.mediabox[:2]
+        boxes = [[i, (item["x0"] - left) * unit, (item["top"] - top) * unit,
+                  (item["x1"] - left) * unit, (item["bottom"] - top) * unit]
+                 for item, (i, _) in zip(located, indices)]
+        if all(all(math.isfinite(v) for v in box[1:]) and box[1] <= box[3] and box[2] <= box[4] for box in boxes):
+            return boxes
+    except (KeyError, TypeError, ValueError, ArithmeticError):
+        # Text and candidates remain usable if the parser cannot map the text to glyph positions.
+        return None
+    return None
+
+
 def record(page, unit):
     # Adapted from exp-002.4 tools/forms.py pdf_info(scan), including empty cells in counts.
     number = page.page_number
@@ -142,8 +163,12 @@ def record(page, unit):
             warnings.append("no_text")
         if not edges:
             warnings.append("no_edges")
-        return dict(**base, status="completed", warnings=warnings, text=text, hasText=bool(text.strip()),
-                    edgeCount=edges, candidateTableCount=len(tables), candidateTables=tables)
+        result = dict(**base, status="completed", warnings=warnings, text=text, hasText=bool(text.strip()),
+                      edgeCount=edges, candidateTableCount=len(tables), candidateTables=tables)
+        boxes = text_line_boxes(page, unit, text)
+        if boxes is not None:
+            result["textLineBoxes"] = boxes
+        return result
     except PageLimit:
         return {**failure, "warnings": ["page_limit"]}
     except Exception:

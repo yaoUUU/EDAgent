@@ -4,13 +4,14 @@ import {
   type Api,
   type AssistantMessage,
   type AssistantMessageEventStream,
+  type JsonObject,
   type Model,
 } from "@earendil-works/pi-ai";
 import type { PiModelProvider } from "./adapter.js";
 
 export type MockModelStep = { readonly delayMs?: number; readonly tokens?: number } & (
   | { readonly chunks: readonly string[] }
-  | { readonly calls: { id: string; name: string; arguments: Record<string, string | number | boolean | null> }[] }
+  | { readonly calls: { id: string; name: string; arguments: JsonObject }[] }
   | { readonly error: string }
 );
 

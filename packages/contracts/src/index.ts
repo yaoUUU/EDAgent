@@ -144,17 +144,21 @@ export interface AgentSession extends Pick<AgentRuntime, "tools" | "cancel" | "s
 }
 
 
+export type ToolField =
+  | { type: "string"; maxLength?: number; enum?: readonly string[] }
+  | { type: "integer"; minimum?: number; maximum?: number }
+  | { type: "array"; minItems?: number; maxItems: number; items: ToolField }
+  | ToolObject;
+export interface ToolObject {
+  type: "object";
+  properties: Record<string, ToolField>;
+  required: string[];
+  additionalProperties: false;
+}
 export interface ToolSpec {
   name: string;
   description: string;
-  parameters: {
-    type: "object";
-    properties: Record<string,
-      | { type: "string"; maxLength?: number; enum?: readonly string[] }
-      | { type: "integer"; minimum?: number; maximum?: number }>;
-    required: string[];
-    additionalProperties: false;
-  };
+  parameters: ToolObject;
 }
 export interface ToolContext {
   runId: string;
@@ -163,6 +167,7 @@ export interface ToolContext {
   signal: AbortSignal;
 }
 export type ToolData = Record<string, unknown>;
+type ToolMetadata = Readonly<Record<string, string | boolean>>;
 export interface ToolDefinition extends ToolSpec {
   /** Await resource release even if cancellation wins. */
   awaitCleanup?: boolean;
@@ -170,6 +175,8 @@ export interface ToolDefinition extends ToolSpec {
   execute(args: ToolData, context: ToolContext): Promise<ToolData>;
   validateResult(data: ToolData, args: ToolData): boolean;
   committedId?(data: ToolData): string;
+  /** Safe, application-defined audit fields. Never forward raw tool arguments/results. */
+  eventMetadata?(args: unknown, result: ToolResult): ToolMetadata | undefined;
 }
 export type ToolError = "unknown_tool" | "invalid_arguments" | "invalid_result" | "tool_failed"
   | "cleanup_failed" | "file_too_large" | "python_start_failed" | "python_version" | "python_script"
@@ -177,13 +184,14 @@ export type ToolError = "unknown_tool" | "invalid_arguments" | "invalid_result" 
   | "python_exit" | "python_failed" | "python_timeout"
   | "pdf_dependency_missing" | "pdf_empty" | "pdf_invalid" | "pdf_password_required"
   | "pdf_parse_failed" | "pdf_limit" | "artifact_invalid" | "candidate_mismatch"
+  | "skill_required" | "evidence_required" | "evidence_mismatch" | "duplicate_assignment"
   | "tool_timeout" | "cancelled" | "stale_reference" | "workspace_error" | "call_conflict";
 export type ToolResult = { ok: true; data: ToolData; committedId?: string } | { ok: false; error: ToolError };
 export type ToolStatus = "started" | "completed" | "failed" | "cancelled";
 export type ToolEvent = { [S in ToolStatus]: {
   type: `tool.${S}`;
   payload: { toolName: string; toolCallId: string; status: ToolStatus; durationMs: number;
-    error?: ToolError; committedId?: string };
+    sessionId?: string; metadata?: ToolMetadata; error?: ToolError; committedId?: string };
 } }[ToolStatus];
 export interface RunControl {
   tools: ToolSpec[];

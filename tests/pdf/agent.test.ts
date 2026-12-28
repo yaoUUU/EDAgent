@@ -15,7 +15,7 @@ import { createTemplateSession } from "#template-config";
 import { workspace } from "../fixtures/workspace.js";
 import { heavyPdf, pdf } from "./fixtures.js";
 
-test("CLI /tools lists the nine Template Agent tools without a model request", async () => {
+test("CLI /tools lists all Template Agent tools without a model request", async () => {
   const input = new PassThrough();
   const output = new PassThrough();
   let log = "";
@@ -25,7 +25,8 @@ test("CLI /tools lists the nine Template Agent tools without a model request", a
   input.end("/tools\n/exit\n");
   await closed;
   const tools = ["list_workspace_files", "get_document_info", "create_template_task",
-    "inspect_document", "inspect_pdf", "scan_pdf", "get_pdf_page", "extract_pdf_grid", "get_pdf_grid"];
+    "inspect_document", "inspect_pdf", "scan_pdf", "get_pdf_page", "extract_pdf_grid", "get_pdf_grid",
+    "load_skill", "submit_inventory_draft"];
   assert.deepEqual(log.match(/^[a-z_]+(?=  )/gm)?.sort(), tools.sort());
   assert.equal(cli.session.snapshot().usage.modelRequests, 0);
 });

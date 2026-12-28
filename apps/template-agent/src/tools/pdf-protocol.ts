@@ -72,10 +72,13 @@ export function candidate(value: unknown, page: number, index: number): value is
 }
 
 export function parsePage(data: unknown, page: number) {
-  if (!object(data) || !exact(data, ["physicalPage", "width", "height", "rotation", "text", "hasText", "edgeCount",
-    "candidateTableCount", "candidateTables", "warnings", "status"])) throw new ToolFailure("invalid_result");
+  if (!object(data)) throw new ToolFailure("invalid_result");
+  const keys = ["physicalPage", "width", "height", "rotation", "text", "hasText", "edgeCount",
+    "candidateTableCount", "candidateTables", "warnings", "status"];
+  if (Object.hasOwn(data, "textLineBoxes")) keys.push("textLineBoxes");
+  if (!exact(data, keys)) throw new ToolFailure("invalid_result");
   const { physicalPage, width, height, rotation, text, hasText, edgeCount, candidateTableCount, candidateTables,
-    warnings, status } = data;
+    warnings, status, textLineBoxes } = data;
   if (physicalPage !== page || !positive(width) || !positive(height) || !count(rotation, 359) || rotation % 90 ||
       typeof text !== "string" || text.length > 400000 || Array.from(text).length > 200000 ||
       typeof hasText !== "boolean" || hasText !== /[^\p{White_Space}\u001c-\u001f]/u.test(text) || !count(edgeCount, 10000) ||
@@ -89,6 +92,20 @@ export function parsePage(data: unknown, page: number) {
     const expected = [...(hasText ? [] : ["no_text"]), ...(edgeCount ? [] : ["no_edges"])];
     if (JSON.stringify(warnings) !== JSON.stringify(expected)) throw new ToolFailure("invalid_result");
   }
-  return { physicalPage, width, height, rotation, text, hasText, edgeCount, candidateTableCount,
+  const boxes = textLineBoxes === undefined ? undefined : lineBoxes(textLineBoxes, text, status);
+  return { physicalPage, width, height, rotation, text, hasText, edgeCount, candidateTableCount, textLineBoxes: boxes,
     candidateTables: candidateTables as Candidate[], warnings: warnings as string[], status };
+}
+
+function lineBoxes(data: unknown, text: string, status: string): number[][] {
+  const lines = text.split("\n");
+  if (status !== "completed" || !Array.isArray(data) || data.length > 4096) throw new ToolFailure("invalid_result");
+  let previous = -1;
+  for (const row of data) {
+    if (!Array.isArray(row) || row.length !== 5 || !row.every(Number.isFinite) ||
+        !count(row[0], lines.length - 1) || row[0] <= previous || !lines[row[0]].trim() ||
+        row[1] > row[3] || row[2] > row[4]) throw new ToolFailure("invalid_result");
+    previous = row[0];
+  }
+  return data;
 }

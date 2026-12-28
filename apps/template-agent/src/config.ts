@@ -2,6 +2,9 @@ import { createAgentRuntime, createAgentSession } from "@edagent/harness";
 import { createDeepSeekProvider, createMockModelProvider, createPiAdapter } from "@edagent/pi-adapter";
 import { createWorkspace } from "./workspace.js";
 export { createWorkspace } from "./workspace.js";
+export { skills, readSkills, registerSkills } from "./skills/index.js";
+export { systemPrompt } from "./system-prompt.js";
+export type { BusinessTable, InventoryDraft, ReviewItem, Proposal } from "./inventory/model.js";
 import { systemPrompt } from "./system-prompt.js";
 
 export const app = { project: "EDAgent", id: "template-agent", name: "Template Agent", title: "工程表模板智能体" };

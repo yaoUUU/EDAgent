@@ -1,0 +1,200 @@
+import { ToolFailure } from "@edagent/harness";
+import { readGrid, readPage, type Artifact, type GridArtifact } from "../tools/pdf-artifacts.js";
+import type { BusinessTable, EvidenceRef, InventoryDraft, Proposal, ReviewItem, TableFragment } from "./model.js";
+import { locate, type Observations } from "./observations.js";
+import { evidencePage, fieldPosition, supportsCategory, type EvidencePage, type FieldRole } from "./evidence-roles.js";
+
+const mismatch = () => new ToolFailure("evidence_mismatch");
+const fieldNames = { title: "题名", number: "表号", code: "填写编号", printed_page: "印刷页码" };
+type FieldIssue = { field: FieldRole; evidenceId: string; tableId?: string };
+
+export async function resolveDraft(proposal: Proposal, scan: Artifact, reads: Observations,
+  parent: () => string, signal: AbortSignal, expectedPages?: readonly number[]) {
+  const { sourceSha256, artifactId: scanArtifactId } = scan;
+  const scope = proposal.pages.map(p => p.physicalPage).sort((a, b) => a - b);
+  if (new Set(scope).size !== scope.length || proposal.tables.flatMap(t => t.fragments).length > 8)
+    throw new ToolFailure("invalid_arguments");
+  const requestedScope = [...expectedPages ?? scope].sort((a, b) => a - b);
+  const missingPages = requestedScope.filter(page => !scope.includes(page));
+  const inventory: InventoryDraft = {
+    schemaVersion: 2, status: missingPages.length ? "partial" : "draft", requestedScope, scope, missingPages,
+    source: { sourceSha256, sourceFileId: scan.fileId, scanArtifactId, physicalPageCount: scan.pageCount,
+      parserVersion: scan.parserVersion, standardName: "unknown", standardNumber: "unknown", version: "unknown" },
+    pages: [], fragments: [], tables: [], evidence: [],
+  };
+  const { pages, fragments, tables, evidence } = inventory;
+  const grids: GridArtifact[] = [];
+  const texts = new Map<number, string>();
+  const geometry = new Map<number, EvidencePage>();
+  const fieldIssues: FieldIssue[] = [];
+  const pageReads = reads.pages?.filter(r => r.scan === scanArtifactId) ?? [];
+  const gridReads = reads.grids?.filter(r => r.ref.scanArtifactId === scanArtifactId &&
+    r.ref.sessionId === scan.sessionId && r.ref.fileId === scan.fileId) ?? [];
+  function cite(fields: Omit<EvidenceRef, "evidenceId" | "sourceSha256" | "artifactId">) {
+    const evidenceId = "e" + (evidence.length + 1);
+    evidence.push({ ...fields, evidenceId, sourceSha256, artifactId: fields.gridArtifactId ?? scanArtifactId });
+    return evidenceId;
+  }
+  function pageQuote(physicalPage: number, quote: string, role: FieldRole | "context", candidateIds: string[] = []) {
+    const text = texts.get(physicalPage);
+    if (text === undefined) throw mismatch();
+    const windows = pageReads.flatMap(r => r.page === physicalPage && r.text ? [r.text] : []);
+    const position = role !== "context" && fieldPosition(geometry.get(physicalPage)!, quote, windows,
+      role, candidateIds, geometry.get(physicalPage + 1));
+    const evidenceId = cite({ physicalPage, quote, evidenceType: position ? role : "context",
+      ...(position || { textOffset: locate(text, quote, windows) }) });
+    pages.find(p => p.physicalPage === physicalPage)!.evidenceRefs.push(evidenceId);
+    return { evidenceId, verified: !!position };
+  }
+
+  for (const physicalPage of scope) {
+    const page = await readPage(parent, scan, physicalPage, signal);
+    const seen = pageReads.filter(r => r.page === physicalPage);
+    if (!seen.length) throw new ToolFailure("evidence_required");
+    if (fragments.length + page.candidateTableCount > 64) throw new ToolFailure("pdf_limit");
+    const printedPage = proposal.pages.find(p => p.physicalPage === physicalPage)!.printedPage ?? null;
+    const entry: InventoryDraft["pages"][number] = {
+      physicalPage, printedPage: null, scanStatus: page.status === "failed" ? "failed" : "completed", warnings: page.warnings,
+      candidateCount: page.candidateTableCount, reviewStatus: page.status === "failed" ? "unchecked" : "evidence_obtained",
+      evidenceRefs: [cite({ physicalPage, evidenceType: "page" })],
+    };
+    pages.push(entry);
+    texts.set(physicalPage, page.text);
+    geometry.set(physicalPage, evidencePage(page));
+    if (printedPage) {
+      const { verified, evidenceId } = pageQuote(physicalPage, printedPage, "printed_page");
+      if (verified) entry.printedPage = printedPage;
+      else fieldIssues.push({ field: "printed_page", evidenceId });
+    }
+    // Account even for candidates the model omitted. No automatic assignment.
+    for (const { candidateId, boundingBox } of page.candidateTables) {
+      fragments.push({ fragmentId: candidateId, candidateId, physicalPage, boundingBox, scanArtifactId,
+        assignmentStatus: "pending", validationStatus: "unchecked",
+        evidenceRefs: [cite({ physicalPage, candidateId, boundingBox, evidenceType: "candidate" })] });
+    }
+  }
+
+  async function attach(fragment: TableFragment, ref: GridArtifact, request?: Proposal["tables"][number]["fragments"][number]) {
+    const { physicalPage, candidateId } = fragment;
+    const gridArtifactId = ref.artifactId;
+    if (ref.physicalPage !== physicalPage || ref.candidateId !== candidateId) throw mismatch();
+    const { summary, grid } = await readGrid(parent, ref, request ? "cells" : "summary", signal);
+    if (summary.sourceSha256 !== sourceSha256 || summary.scanArtifactId !== scanArtifactId ||
+        summary.gridArtifactId !== gridArtifactId || summary.physicalPage !== physicalPage ||
+        summary.candidateId !== candidateId || !["valid", "needs_review"].includes(summary.validationStatus))
+      throw new ToolFailure("artifact_invalid");
+    grids.push(ref);
+    fragment.validationStatus = summary.validationStatus;
+    fragment.gridArtifactId = gridArtifactId;
+    if (!request) return;
+    for (const { cellId, quote } of [request, ...request.additionalCells ?? []]) {
+      const cell = grid?.cells.find(c => c.cellId === cellId);
+      if (!cell || cell.physicalPage !== physicalPage || cell.candidateId !== candidateId) throw mismatch();
+      const windows = gridReads.flatMap(r => r.ref === ref ? r.cells.filter(c => c.id === cellId).map(c => c.text) : []);
+      const textOffset = locate(cell.text, quote, windows);
+      fragment.evidenceRefs.push(cite({ physicalPage, candidateId, gridArtifactId, cellId, quote, textOffset,
+        evidenceType: "cell", boundingBox: cell.boundingBox }));
+    }
+    fragment.assignmentStatus = "assigned";
+  }
+
+  for (const item of proposal.tables) {
+    const parts: TableFragment[] = [];
+    for (const request of item.fragments) {
+      const part = fragments.find(f => f.candidateId === request.candidateId);
+      if (!part) throw mismatch();
+      if (part.assignmentStatus === "assigned") throw new ToolFailure("duplicate_assignment");
+      if (!pageReads.some(r => r.page === part.physicalPage && r.candidates.includes(part.candidateId)))
+        throw new ToolFailure("evidence_required");
+      const ref = gridReads.find(g => g.ref.artifactId === request.gridArtifactId)?.ref;
+      if (!ref) throw new ToolFailure("stale_reference");
+      await attach(part, ref, request);
+      parts.push(part);
+    }
+    parts.sort((a, b) => a.physicalPage - b.physicalPage);
+    const physicalPages = [...new Set(parts.map(p => p.physicalPage))];
+    const titlePage = item.titlePage ?? physicalPages[0];
+    const refs = parts.flatMap(p => p.evidenceRefs);
+    const tableId = "t" + (tables.length + 1);
+    const candidateIds = parts.map(p => p.candidateId);
+    if (item.titlePage && !item.title && !item.tableNumber && !item.fillingCode) throw mismatch();
+    const field = (value: string | undefined, role: FieldRole) => {
+      if (!value) return null;
+      const { verified, evidenceId } = pageQuote(titlePage, value, role, candidateIds);
+      refs.push(evidenceId);
+      if (verified) return value;
+      fieldIssues.push({ field: role, evidenceId, tableId });
+      return null;
+    };
+    const title = field(item.title, "title");
+    const tableNumber = field(item.tableNumber, "number");
+    const fillingCode = field(item.fillingCode, "code");
+    if (item.context) refs.push(pageQuote(item.context.physicalPage, item.context.quote, "context").evidenceId);
+    const isCrossPage = physicalPages.length > 1;
+    tables.push({ tableId, title, tableNumber, fillingCode, category: item.category, shouldCreateTemplate: item.shouldCreateTemplate,
+      physicalPages, printedPages: physicalPages.map(n => pages.find(p => p.physicalPage === n)!.printedPage),
+      fragmentIds: parts.map(p => p.fragmentId), isCrossPage,
+      continuationType: item.continuationType ?? (isCrossPage ? "unknown" : "none"),
+      decisionStatus: "agent_suggested", evidenceRefs: refs, reviewReasons: [] });
+  }
+  for (const part of fragments) {
+    if (part.assignmentStatus !== "pending") continue;
+    const ref = gridReads.find(g => g.ref.candidateId === part.candidateId)?.ref;
+    if (ref) await attach(part, ref);
+  }
+  return { inventory, grids, reviews: review(inventory, proposal, fieldIssues) };
+}
+
+function review(draft: InventoryDraft, proposal: Proposal, fieldIssues: FieldIssue[]) {
+  const reviews: ReviewItem[] = [];
+  const { pages, fragments, tables, evidence } = draft;
+  function flag(reasonCode: string, description: string, relatedFragmentIds: string[], evidenceRefs: string[],
+    table?: BusinessTable) {
+    if (table) {
+      table.decisionStatus = "needs_review";
+      if (!table.reviewReasons.includes(reasonCode)) table.reviewReasons.push(reasonCode);
+    }
+    for (const ref of evidenceRefs) {
+      const page = pages.find(p => p.physicalPage === evidence.find(e => e.evidenceId === ref)?.physicalPage);
+      if (page) page.reviewStatus = "needs_review";
+    }
+    reviews.push({ reviewId: "r" + (reviews.length + 1), relatedFragmentIds, relatedTableId: table?.tableId,
+      reasonCode, description, evidenceRefs, status: "pending" });
+  }
+  for (const p of pages) {
+    if (p.scanStatus === "failed") flag("scan_failed", "页面扫描失败，需人工检查原稿。", [], p.evidenceRefs);
+    else if (!p.candidateCount) flag("no_grid", "没有检出候选，需排查漏表及分离标题。", [], p.evidenceRefs);
+    else if (p.warnings.length) flag("page_warning", "页面解析存在警告，请检查文字层与边线。", [], p.evidenceRefs);
+  }
+  for (const f of fragments) {
+    const table = tables.find(t => t.fragmentIds.includes(f.fragmentId));
+    if (!table) flag("unassigned", "候选尚无归属，需补充证据。", [f.fragmentId], f.evidenceRefs);
+    if (f.validationStatus === "needs_review")
+      flag("grid_needs_review", "网格结构异常，请核对原框、格位和字形。", [f.fragmentId], f.evidenceRefs, table);
+  }
+  for (const { field, evidenceId, tableId } of fieldIssues) {
+    const table = tables.find(t => t.tableId === tableId);
+    flag("unverified_field", "已定位引文，请核实其是否可作为" + fieldNames[field] + "及其归属。",
+      table?.fragmentIds ?? [], [evidenceId], table);
+  }
+  const key = (n: string) => n.normalize("NFKC").replace(/\s/g, "").replace(/^表/, "").toLowerCase();
+  tables.forEach((table, i) => {
+    const item = proposal.tables[i];
+    const issue = (code: string, description: string) =>
+      flag(code, description, table.fragmentIds, table.evidenceRefs, table);
+    if (item.reviewReason) issue("agent_question", item.reviewReason);
+    if (!table.title) issue("missing_title", "未核实标题，检查相邻页或无题续页。");
+    if (item.titlePage && item.titlePage !== table.physicalPages[0])
+      issue("separate_title", "题名或编号与首个表体不在同一物理页，核对归属。");
+    if (table.tableNumber && tables.some(other => other !== table && other.tableNumber &&
+        key(other.tableNumber) === key(table.tableNumber!))) issue("number_conflict", "同一表号指向多个逻辑表，核对原字及续表关系。");
+    if (table.category === "unknown") issue("unknown_category", "类别待判断。");
+    const cellQuotes = evidence.flatMap(ref => ref.evidenceType === "cell" && table.evidenceRefs.includes(ref.evidenceId)
+      && ref.quote ? [ref.quote] : []);
+    if (!supportsCategory(table.category, cellQuotes))
+      issue("insufficient_classification_evidence", "已读单元格引文不足以支持分类和制模判断，请补充依据。");
+    if (table.shouldCreateTemplate === "undecided") issue("template_pending", "是否制作模板待判断。");
+    if (table.isCrossPage || table.continuationType !== "none") issue("continuation", "核对续题、序号和签章，确认片段归属。");
+  });
+  return reviews;
+}

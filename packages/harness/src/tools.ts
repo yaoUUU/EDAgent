@@ -1,4 +1,4 @@
-import type { ToolContext, ToolData, ToolDefinition, ToolError, ToolResult, ToolSpec } from "@edagent/contracts";
+import type { ToolContext, ToolData, ToolDefinition, ToolError, ToolField, ToolResult, ToolSpec } from "@edagent/contracts";
 
 export class ToolFailure extends Error {
   constructor(readonly code: ToolError) { super(code); }
@@ -10,17 +10,26 @@ function record(value: unknown): value is ToolData {
 
 // The public schema subset deliberately forbids implicit conversions, including numeric strings.
 function valid(spec: ToolSpec, args: unknown): args is ToolData {
-  const { properties, required } = spec.parameters;
-  return record(args) && required.every(key => Object.hasOwn(args, key)) &&
-    Object.entries(args).every(([key, value]) => {
-      if (!Object.hasOwn(properties, key)) return false;
-      const field = properties[key];
-      return field.type === "string"
-        ? typeof value === "string" && value.length <= (field.maxLength ?? 1024) &&
-          (!field.enum || field.enum.includes(value))
-        : typeof value === "number" && Number.isSafeInteger(value) &&
-          value >= (field.minimum ?? -Infinity) && value <= (field.maximum ?? Infinity);
-    });
+  return matchesField(spec.parameters, args);
+}
+
+function matchesField(field: ToolField, value: unknown): boolean {
+  switch (field.type) {
+    case "string":
+      return typeof value === "string" && value.length <= (field.maxLength ?? 1024) &&
+        (!field.enum || field.enum.includes(value));
+    case "integer":
+      return typeof value === "number" && Number.isSafeInteger(value) &&
+        value >= (field.minimum ?? -Infinity) && value <= (field.maximum ?? Infinity);
+    case "array":
+      if (!Array.isArray(value) || value.length < (field.minItems ?? 0) || value.length > field.maxItems) return false;
+      for (const item of value) if (!matchesField(field.items, item)) return false;
+      return true;
+    case "object":
+      return record(value) && field.required.every(key => Object.hasOwn(value, key)) &&
+        Object.entries(value).every(([key, item]) => Object.hasOwn(field.properties, key) &&
+          matchesField(field.properties[key], item));
+  }
 }
 
 export class ToolRegistry {

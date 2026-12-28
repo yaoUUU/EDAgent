@@ -21,6 +21,7 @@ export interface Published {
   stamps: Map<string, Stamp>;
 }
 export interface Artifact extends Published {
+  parserVersion: string;
   pageCount: number;
   requestedRange: Range;
   pages: string;
@@ -114,11 +115,11 @@ interface Stage {
   write(name: string, bytes: Buffer): Promise<string>;
 }
 
-// Both publishers have the same commit point. No asynchronous work follows the final
+// All publishers have the same commit point. No asynchronous work follows the final
 // source/identity/abort checks until the rename and the return of the committed ID.
 async function publish<T, U extends { fileId: string }>(parent: Parent, sessionId: string, signal: AbortSignal,
   produce: (fd: number) => Promise<T>, assemble: (stage: Stage, result: T) => Promise<U>,
-  verifySource: (id: string) => Promise<unknown>) {
+  verifySource: (id: string) => Promise<unknown>, verifyBeforeCommit?: () => void) {
   signal.throwIfAborted();
   const root = parent();
   const rootId = directory(root);
@@ -164,8 +165,9 @@ async function publish<T, U extends { fileId: string }>(parent: Parent, sessionI
     await verifySource(assembled.fileId);
     guard();
     for (const [name, stamp] of stamps) checkFile(join(/^\d/.test(name) ? pages : stage, name), stamp.identity);
-    signal.throwIfAborted();
     if (existsSync(target)) throw invalid();
+    verifyBeforeCommit?.();
+    signal.throwIfAborted();
     renameSync(stage, target);
     published = true;
     const artifact: Published = { artifactId, sessionId, fileId: assembled.fileId, root: rootId, dir: stageId, stamps };
@@ -181,6 +183,41 @@ async function publish<T, U extends { fileId: string }>(parent: Parent, sessionI
       } catch { throw new ToolFailure("cleanup_failed"); }
     }
   }
+}
+
+// The JSON publisher accepts only application-owned names, never caller-supplied paths.
+export async function publishInventory(parent: Parent, scan: Artifact, signal: AbortSignal,
+  payload: { inventory: object; reviews: object; manifest: object }, verifySource: (id: string) => Promise<unknown>,
+  verifySourceIdentity: () => void, grids: GridArtifact[], scope: number[]) {
+  const { artifact } = await publish(parent, scan.sessionId, signal, async () => {}, async stage => {
+    const encode = (value: object) => Buffer.from(JSON.stringify(value, null, 2));
+    const fileSha256 = {
+      "inventory.json": await stage.write("inventory.json", encode(payload.inventory)),
+      "review-items.json": await stage.write("review-items.json", encode(payload.reviews)),
+    };
+    await stage.write("manifest.json", encode({ ...payload.manifest, inventoryArtifactId: stage.artifactId,
+      scanManifestSha256: scan.stamps.get("manifest.json")!.sha256,
+      gridManifestSha256: Object.fromEntries(grids.map(g => [g.artifactId, g.stamps.get("manifest.json")!.sha256])),
+      fileSha256 }));
+    return { fileId: scan.fileId };
+  }, verifySource, () => {
+    // These files were hashed when resolving evidence. Recheck identities at the commit point.
+    directory(parent(), scan.root);
+    const dir = join(parent(), scan.artifactId);
+    directory(dir, scan.dir);
+    directory(join(dir, "pages"), scan.pages);
+    for (const name of ["manifest.json", "summary.json", ...scope.map(pageName)]) {
+      checkFile(join(dir, /^\d/.test(name) ? "pages" : "", name), scan.stamps.get(name)!.identity);
+    }
+    for (const ref of grids) {
+      const folder = join(parent(), ref.artifactId);
+      directory(folder, ref.dir);
+      for (const [name, stamp] of ref.stamps) checkFile(join(folder, name), stamp.identity);
+    }
+    // Check the original path after the asynchronous hash read and handle close.
+    verifySourceIdentity();
+  });
+  return artifact.artifactId;
 }
 
 export async function publishScan(parent: Parent, sessionId: string, signal: AbortSignal,
@@ -222,11 +259,11 @@ export async function publishScan(parent: Parent, sessionId: string, signal: Abo
     for (const [name, content] of [["summary.json", summary], ["manifest.json", manifest]] as const) {
       await stage.write(name, Buffer.from(JSON.stringify(content, null, 2)));
     }
-    return { fileId: source.fileId, pages, requestedRange, data: { artifactId, fileId: source.fileId, fileName: source.fileName,
+    return { fileId: source.fileId, parserVersion: source.parserVersion, pages, requestedRange, data: { artifactId, fileId: source.fileId, fileName: source.fileName,
       sourceSha256: source.sourceSha256, pageCount: source.pageCount, status, summary } };
   }, verifySource);
   const { data, pages, requestedRange } = assembled;
-  return { artifact: { ...artifact, pages, requestedRange, pageCount: data.pageCount, sourceSha256: data.sourceSha256 }, data };
+  return { artifact: { ...artifact, parserVersion: assembled.parserVersion, pages, requestedRange, pageCount: data.pageCount, sourceSha256: data.sourceSha256 }, data };
 }
 
 async function readVerified(path: string, stamp: Stamp, signal: AbortSignal, keep = true) {

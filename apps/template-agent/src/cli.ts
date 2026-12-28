@@ -11,19 +11,24 @@ export async function runCli(agent: CliAgent, input: Readable = process.stdin, o
   let closing = false;
   let streamed = false;
   let afterTool = false;
+  let skillLoads = 0;
   const unsubscribe = session.subscribe(event => {
     if (event.type === "tool.started" || event.type === "tool.completed" ||
         event.type === "tool.failed" || event.type === "tool.cancelled") {
-      const { toolName, status, error, committedId } = event.payload;
+      const { toolName, status, error, committedId, metadata } = event.payload;
+      if (toolName === "load_skill" && status === "completed" && metadata?.alreadyLoaded === false) skillLoads++;
       const labels: Record<string, string> = {
         inspect_document: "计算 SHA-256 并检查 PDF 文件头",
         inspect_pdf: "打开 PDF 并核对页数", scan_pdf: "扫描 PDF 并保存本地解析产物",
         get_pdf_page: "按指定范围读取页面",
         extract_pdf_grid: "提取并校验 PDF 网格", get_pdf_grid: "查询 PDF 网格和原稿证据",
+        load_skill: "加载 Skill", submit_inventory_draft: "校验并保存编目草稿",
         list_workspace_files: "查看工作空间文件", get_document_info: "获取文件信息", create_template_task: "创建待处理任务",
       };
       const state = { started: "正在", completed: "已完成", failed: "失败", cancelled: "已取消" }[status];
-      write("\n[工具] " + state + " " + (labels[toolName] ?? toolName) + (error ? " " + error : "") +
+      const skill = toolName === "load_skill" && metadata?.skillVersion
+        ? ` ${metadata.skillName} v${metadata.skillVersion}${metadata.alreadyLoaded ? "（本轮已加载）" : ""}` : "";
+      write("\n[工具] " + state + " " + (labels[toolName] ?? toolName) + skill + (error ? " " + error : "") +
         (committedId ? " 已写入 " + committedId : "") + "\n");
       streamed = false;
       afterTool = true;
@@ -64,6 +69,7 @@ export async function runCli(agent: CliAgent, input: Readable = process.stdin, o
     resetting = true;
     try {
       await session.reset();
+      skillLoads = 0;
       if (!closing) write(`\n会话已重置。Session: ${session.snapshot().sessionId}\n`);
     } finally {
       resetting = false;
@@ -85,7 +91,7 @@ export async function runCli(agent: CliAgent, input: Readable = process.stdin, o
     if (text === "/cancel") {
       write(session.cancel() ? "\n正在取消。\n" : "当前没有可以取消的任务。\n");
     } else if (text.startsWith("/")) {
-      write("\n" + describe(text, agent) + "\n");
+      write("\n" + describe(text, agent, skillLoads) + "\n");
     } else if (text) {
       if (running) return write("\n当前任务正在执行，请等待或输入 /cancel。\n");
       return void submit(text);
@@ -107,7 +113,7 @@ export async function runCli(agent: CliAgent, input: Readable = process.stdin, o
       resolve();
     }));
     write(identity(agent) + "\n\n输入 /help 查看可用命令\n" +
-      "PDF 扫描和网格产物保存在本地，模型收到摘要。查询时，按指定范围向模型提供统计、文字、网格结构或原稿证据。\n\n");
+      "PDF 扫描、网格产物和编目草稿保存在本地，模型收到摘要。查询时，按指定范围向模型提供统计、文字、网格结构或原稿证据。\n\n");
     prompt();
     await closed;
   } finally {

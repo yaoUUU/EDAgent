@@ -2,10 +2,13 @@ import { randomUUID } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { inspectionTool, type AuthorizedRead } from "./tools/inspect-document.js";
 import { registerPdf } from "./tools/pdf.js";
+import { registerSkills } from "./skills/index.js";
+import { draftDelivery, inventoryTool } from "./inventory/tool.js";
+import { observePage, observeGrid, type Observations } from "./inventory/observations.js";
 import type { PageCursor } from "./tools/pdf-page.js";
-import { allowsPage, pageIntent, type PageIntent } from "./pdf-page-intent.js";
+import { allowsPage, inventoryPages, pageIntent, pageNumber, type PageIntent } from "./pdf-page-intent.js";
 import { requirePage } from "./pdf-page-query.js";
-import { requireGrid, type GridCursor } from "./pdf-grid-query.js";
+import { makeGridCursor, requireGrid, type GridCursor } from "./pdf-grid-query.js";
 import type { Artifact, GridArtifact } from "./tools/pdf-artifacts.js";
 import type { Candidate } from "./tools/pdf-protocol.js";
 import { linkSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
@@ -27,7 +30,9 @@ interface Entry {
   fingerprint: string;
 }
 interface Snapshot {
+  observations?: Observations;
   files: Entry[];
+  listed?: true;
   selected?: string;
   artifacts?: Artifact[];
   cursor?: PageCursor;
@@ -55,6 +60,29 @@ export function createWorkspace(directory: string, maxTables: number, sanitize: 
   let saved: Snapshot = { files: [] };
   let current = saved;
   let optionalRead: PageIntent | undefined;
+  let scope: number[] | undefined;
+  let request: { text: string; write: boolean; listing?: readonly Entry[] } | undefined;
+  const inScope = (page: number) => !scope || scope.includes(page);
+
+  // Resolve ordinals against the prior listing, or the first list of this turn
+  // for requests that do not explicitly refer to a prior listing.
+  function allowedSource(id: unknown) {
+    if (!scope || !request) return true;
+    const { text, listing = [] } = request;
+    const file = current.files.find(f => f.fileId === id && f.extension === "pdf");
+    if (!file) return false;
+    const sameSource = (entry?: Entry) => entry?.name === file.name && entry.fingerprint === file.fingerprint;
+    const listedPdfs = listing.filter(f => f.extension === "pdf");
+    const named = listedPdfs.filter(f => text.includes(f.name));
+    if (named.length) return named.length === 1 && sameSource(named[0]);
+    const ordinal = /第\s*([0-9一二两三四五六七八九十]+)\s*(?:份|个文件|个\s*PDF)/i.exec(text);
+    if (ordinal) return sameSource(listing[Number(pageNumber(ordinal[1])) - 1]);
+    const namedNow = current.files.filter(f => f.extension === "pdf" && text.includes(f.name));
+    if (namedNow.length) return namedNow.length === 1 && sameSource(namedNow[0]);
+    const selected = saved.files.find(f => f.fileId === saved.selected);
+    if (selected) return sameSource(selected);
+    return listedPdfs.length === 1 && sameSource(listedPdfs[0]);
+  }
   let resumeMode: PageCursor["mode"] | undefined;
   const writes = new Map<string, { signature: string; task: ToolData }>();
 
@@ -94,15 +122,37 @@ export function createWorkspace(directory: string, maxTables: number, sanitize: 
     }
   }
 
+  function verifyInputPath(name: string, path: string) {
+    if (relative(realpathSync.native(folder("input")), realpathSync.native(path)) !== name)
+      throw new ToolFailure("stale_reference");
+  }
+
+  function sourceFingerprint(stat: BigIntStats) {
+    if (!stat.isFile() || stat.nlink !== 1n || stat.isSymbolicLink()) throw new ToolFailure("stale_reference");
+    return fingerprint(stat);
+  }
+
   async function inspect(name: string, fileId: string): Promise<Entry> {
     const path = join(folder("input"), name);
     const stat = await lstat(path, { bigint: true });
-    if (!stat.isFile() || stat.nlink !== 1n || stat.isSymbolicLink() ||
-        relative(realpathSync.native(folder("input")), realpathSync.native(path)) !== name)
-      throw new ToolFailure("stale_reference");
+    const stamp = sourceFingerprint(stat);
+    verifyInputPath(name, path);
     return { fileId, name, size: Number(stat.size), extension: extname(name).slice(1).toLowerCase(),
       modifiedAt: stat.mtime.toISOString(),
-      fingerprint: fingerprint(stat) };
+      fingerprint: stamp };
+  }
+
+  function verifySourceIdentity(fileId: string) {
+    const entry = current.files.find(f => f.fileId === fileId);
+    if (entry) {
+      try {
+        const path = join(folder("input"), entry.name);
+        verifyInputPath(entry.name, path);
+        const stat = lstatSync(path, { bigint: true });
+        if (sourceFingerprint(stat) === entry.fingerprint) return;
+      } catch { /* The source is missing or its path changed. */ }
+    }
+    throw new ToolFailure("stale_reference");
   }
 
   async function lookup(id: unknown) {
@@ -147,7 +197,8 @@ export function createWorkspace(directory: string, maxTables: number, sanitize: 
         }
       }
       signal.throwIfAborted();
-      current = { files };
+      current = { files, listed: true };
+      if (scope && request && request.listing === undefined) request.listing = files;
       return { files: files.map(metadata), truncated, limit: maxFiles };
     },
     validateResult: data => Array.isArray(data.files) && data.files.length <= maxFiles && typeof data.truncated === "boolean",
@@ -264,21 +315,47 @@ export function createWorkspace(directory: string, maxTables: number, sanitize: 
   }));
   registerPdf(registry, { executable, scanTimeoutMs, schema, idField, authorizedRead, lookup,
     parent: () => folder("artifacts"), sanitize,
-    allowsPage: args => allowsPage(optionalRead, args),
-    find: (id, sessionId) => current.artifacts?.find(a => a.artifactId === id && a.sessionId === sessionId),
-    allowsGrid: (id, page) => current.selected === id && (!optionalRead ||
+    scanArgs(args) {
+      if (!scope) return args;
+      if (!allowedSource(args.fileId)) throw new ToolFailure("stale_reference");
+      const start = Math.min(...scope), end = Math.max(...scope);
+      const startPage = Number(args.startPage ?? start), endPage = Number(args.endPage ?? end);
+      if (!scope.length || startPage < start || endPage > end) throw new ToolFailure("invalid_arguments");
+      return { ...args, startPage, endPage };
+    },
+    observePage(data) { current = { ...current, observations: observePage(current.observations, data) }; },
+    allowsPage: args => inScope(Number(args.page)) && allowsPage(optionalRead, args),
+    find: (id, sessionId) => current.artifacts?.find(a => a.artifactId === id && a.sessionId === sessionId && allowedSource(a.fileId)),
+    allowsGrid: (id, page) => current.selected === id && (page === undefined || inScope(page)) && (!optionalRead ||
       (!!optionalRead.extract && !optionalRead.invalid && page !== undefined && optionalRead.page === page)),
-    grid: (id, sessionId) => current.grids?.find(g => g.artifactId === id && g.sessionId === sessionId),
+    grid: (id, sessionId) => current.grids?.find(g => g.artifactId === id && g.sessionId === sessionId && inScope(g.physicalPage)),
     selectGrid(ref, args, result) {
       const grids = [ref, ...(current.grids ?? []).filter(g => g !== ref)].slice(0, 8);
-      const gridCursor = { gridArtifactId: ref.artifactId, args: args && { ...args },
-        nextOffset: result?.nextOffset as number | null | undefined, total: result?.total as number | undefined };
-      current = { ...current, grids, gridCursor };
+      const gridCursor = makeGridCursor(ref.artifactId, current.gridCursor, args, result);
+      current = { ...current, grids, gridCursor, observations: observeGrid(current.observations, ref, result) };
     },
     select,
   });
 
+  registry.register(inventoryTool({
+    loaded: (runId, sessionId) => skillUse.loaded("engineering-form-inventory", runId, sessionId),
+    scan: (id, sessionId) => current.artifacts?.find(a => a.artifactId === id &&
+      a.sessionId === sessionId && a.fileId === current.selected && allowedSource(a.fileId)),
+    observations: () => current.observations ?? {},
+    allowed: page => !optionalRead && inScope(page) && (!request || (request.write && !!scope)),
+    expectedPages: () => scope,
+    parent: () => folder("artifacts"), sanitize, authorizedRead, verifySourceIdentity,
+  }));
+  const skillUse = registerSkills(registry);
+
   function requireTool(input: string, sessionId: string) {
+    scope = inventoryPages(input);
+    const delivery = draftDelivery(input);
+    const priorListing = /(?:上(?:一)?轮|上(?:一)?次|之前|此前|先前|刚才|原先|原|历史)(?:的|文件|PDF|工作空间)*(?:列表|清单|(?:列出|显示|展示)(?:过)?的)/i
+      .test(input.normalize("NFKC").replace(/\s+/g, ""));
+    // An explicitly referenced but absent snapshot has no selectable entries.
+    // Reserve undefined for requests that may bind to a list in the current turn.
+    request = { text: input, write: !!delivery, listing: saved.listed || priorListing ? saved.files : undefined };
     const grid = requireGrid(input, sessionId, saved, () => current);
     if (grid) return grid;
     const intent = pageIntent(input, saved.cursor?.physicalPage, saved.cursor?.mode);
@@ -287,6 +364,7 @@ export function createWorkspace(directory: string, maxTables: number, sanitize: 
       if (intent.resume) resumeMode = intent.mode ?? saved.cursor?.mode;
       return requirePage(intent, sessionId, saved, () => current.artifacts);
     }
+    return delivery;
   }
   return { registry, requireTool, references: {
     context() {
@@ -304,12 +382,23 @@ export function createWorkspace(directory: string, maxTables: number, sanitize: 
         (saved.artifacts?.length ? "\n以上 pdf 数组只含引用，没有正文。每次追问新的页码，即使省略文件名，也必须在本轮先调用 get_pdf_page，沿用对应 artifactId 并传入新的 page。禁止套用上一页的回答。范围外先按需扫描。" : "");
     },
     settle(success: boolean) {
+      request = undefined;
+      scope = undefined;
+      skillUse.clear();
       if (success) saved = current;
       current = saved;
       optionalRead = undefined;
       resumeMode = undefined;
       writes.clear();
     },
-    reset() { current = saved = { files: [] }; optionalRead = undefined; resumeMode = undefined; writes.clear(); },
+    reset() {
+      current = saved = { files: [] };
+      request = undefined;
+      scope = undefined;
+      optionalRead = undefined;
+      resumeMode = undefined;
+      writes.clear();
+      skillUse.clear();
+    },
   } };
 }

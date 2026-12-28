@@ -18,6 +18,8 @@ interface Access {
   parent(): string;
   sanitize(text: string): string;
   allowsPage(args: ToolData): boolean;
+  observePage(data: ToolData): void;
+  scanArgs(args: ToolData): ToolData;
   find(id: unknown, sessionId: string): Artifact | undefined;
   select(fileId: string, artifact?: Artifact, cursor?: PageCursor, candidates?: Candidate[]): void;
   allowsGrid(fileId: string, extractionPage?: number): boolean;
@@ -63,6 +65,7 @@ export function registerPdf(registry: ToolRegistry, access: Access) {
     description: "逐页扫描授权 PDF，返回本地解析产物 ID、统计和候选网格片段数。物理页从 1 起，含两端，默认全篇。无正文。",
     parameters: schema({ fileId: idField, startPage: physical, endPage: physical }, "fileId"),
     async execute(args, { signal, sessionId }) {
+      args = access.scanArgs(args);
       const startPage = Number(args.startPage ?? 1);
       if (args.endPage !== undefined && Number(args.endPage) < startPage) throw new ToolFailure("invalid_arguments");
       const result = await publishScan(access.parent, sessionId, signal, async fd => {
@@ -98,6 +101,7 @@ export function registerPdf(registry: ToolRegistry, access: Access) {
       const cursor: PageCursor = { fileId: artifact.fileId, artifactId: artifact.artifactId,
         physicalPage: page.physicalPage, mode: request.mode };
       const data = projectPage(page, cursor, request, access.sanitize);
+      access.observePage(data);
       if (page.status === "completed") access.select(artifact.fileId, artifact, cursor, data.candidateTables as Candidate[] | undefined);
       return data;
     },

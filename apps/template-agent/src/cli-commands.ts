@@ -1,4 +1,5 @@
 import { app, type createTemplateSession } from "./config.js";
+import { skills } from "./skills/index.js";
 
 export type CliAgent = ReturnType<typeof createTemplateSession>;
 
@@ -8,11 +9,21 @@ export function identity({ provider, model, session }: CliAgent) {
     `Model: ${model}`, `Session: ${session.snapshot().sessionId}`].join("\n");
 }
 
-export function describe(command: string, agent: CliAgent): string {
+export function describe(command: string, agent: CliAgent, skillLoads: number): string {
   const { session } = agent;
+  if (/^\/skills(?:\s|$)/.test(command)) {
+    const name = command.slice("/skills".length).trim();
+    const registered = session.tools?.().some(tool => tool.name === "load_skill") ? skills : [];
+    const items = registered.filter(skill => !name || skill.name === name);
+    if (!items.length) return name ? "未注册此 Skill。" : "暂无 Skill。";
+    return items.map(skill => {
+      const summary = `${skill.name}  v${skill.version}  ${skill.description}`;
+      return name ? `${summary}\n关联工具  ${skill.requiredTools.join("、")}\nSHA-256  ${skill.sourceHash}` : summary;
+    }).join("\n");
+  }
   switch (command) {
     case "/help":
-      return "/tools 工具列表\n/help 帮助\n/status 会话状态\n/history 已完成的对话\n/usage 请求与用量\n/reset 取消并新建会话\n/cancel 取消当前请求\n/exit 取消并退出";
+      return "/tools 工具列表\n/skills [名称] 技能列表或详情\n/help 帮助\n/status 会话状态\n/history 已完成的对话\n/usage 请求与用量\n/reset 取消并新建会话\n/cancel 取消当前请求\n/exit 取消并退出";
     case "/tools":
       return session.tools?.().map(t => t.name + "  " + t.description).join("\n") || "暂无工具。";
     case "/history":
@@ -26,7 +37,7 @@ export function describe(command: string, agent: CliAgent): string {
       const ms = (n?: number) => n === undefined ? "未知" : n + " ms";
       const summary = [
         `请求 ${requests}，成功 ${completed}，失败 ${failed}，取消 ${cancelled}`,
-        `模型请求 ${usage.modelRequests}，工具调用 ${usage.toolCalls}（Token 覆盖按模型请求计算）`,
+        `模型请求 ${usage.modelRequests}，工具调用 ${usage.toolCalls}，Skill 加载 ${skillLoads} 次（Token 覆盖按模型请求计算）`,
         `输入 Token: ${count("inputTokens")}\n输出 Token: ${count("outputTokens")}\n总 Token: ${count("totalTokens")}`,
         `缓存读 Token: ${count("cacheReadTokens")}\n缓存写 Token: ${count("cacheWriteTokens")}`,
         `最近耗时: ${ms(lastMetrics?.durationMs)}\n首 Token 延迟: ${ms(lastMetrics?.firstTokenLatencyMs)}`,

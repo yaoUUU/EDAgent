@@ -9,6 +9,23 @@ export interface GridCursor {
   args?: ToolData;
   nextOffset?: number | null;
   total?: number;
+  pendingText?: { cellId: string; nextTextOffset: number }[];
+  activeCellId?: string;
+}
+
+export function makeGridCursor(gridArtifactId: string, previous?: GridCursor, args?: ToolData, result?: ToolData): GridCursor {
+  const pendingText = Array.isArray(result?.cells) ? result.cells.flatMap((cell: ToolData) =>
+    cell.textTruncated && typeof cell.cellId === "string" && typeof cell.nextTextOffset === "number"
+      ? [{ cellId: cell.cellId, nextTextOffset: cell.nextTextOffset }] : []) : [];
+  // A text slice is projected as a one-element list. Keep the original list's
+  // selection and offset, and replace just the selected cell's text position.
+  if (previous?.gridArtifactId === gridArtifactId && typeof args?.cellId === "string" &&
+      previous.pendingText?.some(c => c.cellId === args.cellId && c.nextTextOffset === args.textOffset)) {
+    return { ...previous, activeCellId: args.cellId,
+      pendingText: [...previous.pendingText.filter(c => c.cellId !== args.cellId), ...pendingText] };
+  }
+  return { gridArtifactId, args: args && { ...args }, pendingText: pendingText.length ? pendingText : undefined,
+    nextOffset: result?.nextOffset as number | null | undefined, total: result?.total as number | undefined };
 }
 
 interface Selection {
@@ -37,10 +54,10 @@ function render(d: ToolData) {
       lines.push(c.cellId + " 行 " + c.row + " 列 " + c.column + "，跨 " + c.rowSpan + " 行 " + c.columnSpan + " 列" +
         value + (c.redacted ? "（已脱敏）" : "") + (c.textTruncated ? "（文字截断，textOffset=" + c.nextTextOffset + "）" : ""));
     }
-    if (!d.cells.length) lines.push("当前范围没有更多单元格。");
+    if (!d.cells.length) lines.push(d.mode === "cells" ? "当前范围的单元格文字已读完。" : "当前范围没有更多单元格。");
   }
   if (d.mode === "evidence") lines.push(JSON.stringify({ glyphs: d.glyphs, edges: d.edges, images: d.images }));
-  if (d.truncated) lines.push("结果已截断，下次从 offset=" + d.nextOffset + " 继续读取。");
+  if (d.truncated) lines.push((d.mode === "cells" ? "单元格列表" : "结果") + "已截断，下次从 offset=" + d.nextOffset + " 继续读取。");
   return lines.join("\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, "�");
 }
 
@@ -51,6 +68,34 @@ const answer: RequiredTool["answer"] = result => {
       ? "来源或候选已失效，请重新选择文件并扫描。"
       : "未取得对应网格的核验结果，请确认已扫描的物理页、候选序号和读取范围。" } };
 };
+
+function continueGrid(last: GridCursor, input: string): RequiredTool | undefined {
+  const { gridArtifactId, pendingText = [] } = last;
+  const more = /^(?:请)?继续(?:查看|看|读取|读)?(后面|剩下|剩余)?的?(\d+)?个?(单元格)?[?。!]*$/.exec(input);
+  const text = /^(?:请)?继续(?:查看|看|读取|读)?(?:单元格)?(c\d+)?(?:单元格)?的?(?:剩余|剩下|截断)?的?(?:文字|文本|内容)?[?。!]*$/i.exec(input);
+  const reply = pendingText.length ? /^(?:单元格)?(c\d+)[?。!]*$/i.exec(input) : null;
+  const specified = (text?.[1] ?? reply?.[1])?.toLowerCase();
+  const generic = /^(?:还有吗|继续下一段|从上次截断的位置继续)[?。!]*$/.test(input);
+  if (!more && !specified && !(last.args?.mode === "cells" && (text || generic))) return;
+  const list = more?.[2] || (more?.[1] && more[3]);
+  let args: ToolData;
+  if (specified || (!list && pendingText.length)) {
+    const target = specified ?? last.activeCellId;
+    const cell = target ? pendingText.find(c => c.cellId === target) : pendingText.length === 1 ? pendingText[0] : undefined;
+    if (!cell) {
+      const message = pendingText.length ? "请指定要续读文字的单元格（" + pendingText.map(c => c.cellId).join("、") + "）。" :
+        "没有该单元格的文字续读位置，请先查询该格。";
+      return { name: "get_pdf_grid", args: undefined, recover: false,
+        answer: () => ({ status: "completed", message: { role: "assistant", text: message } }) };
+    }
+    args = { gridArtifactId, mode: "cells", cellId: cell.cellId, textOffset: cell.nextTextOffset };
+  } else {
+    if (!last.args || last.total === undefined) return;
+    args = { ...last.args, offset: last.nextOffset ?? last.total, limit: Number(more?.[2] ?? last.args.limit ?? 20) };
+    delete args.textOffset;
+  }
+  return { name: "get_pdf_grid", args: { gridArtifactId }, bindArgs: () => args, answer };
+}
 
 // Only bind unambiguous selectors and short factual follow-ups. Other questions
 // (including comparisons, evidence analysis and row/column queries) stay with Pi.
@@ -81,7 +126,6 @@ export function requireGrid(input: string, sessionId: string, saved: Selection, 
   const { gridArtifactId } = last;
   const single = /^(?:请|只|仅|查看|看|读取|查询)*(?:单元格)?(c\d+)(?:单元格)?的?(字形|边线|图片|文字|文本|结构)(?:颜色|位置)?[?。!]*$/i.exec(text);
   const first = /^(?:请|只|仅|查看|看|读取|列出)*前(\d+)个单元格(?:的)?(?:文字|文本|内容)(?:是什么)?[?。!]*$/.exec(text);
-  const next = /^继续(?:查看|看|读|读取)?(?:后面|剩下|剩余)?的?(\d+)?个?(?:单元格)?[?。!]*$/.exec(text);
   let args: ToolData;
   if (single) {
     const cellId = single[1].toLowerCase();
@@ -89,13 +133,11 @@ export function requireGrid(input: string, sessionId: string, saved: Selection, 
     args = kind ? { gridArtifactId, mode: "evidence", kind, cellId } :
       { gridArtifactId, mode: single[2] === "结构" ? "structure" : "cells", cellId };
   } else if (first) args = { gridArtifactId, mode: "cells", offset: 0, limit: Number(first[1]) };
-  else if (next && last.args && last.total !== undefined)
-    args = { ...last.args, offset: last.nextOffset ?? last.total, limit: Number(next[1] ?? last.args.limit ?? 20) };
   else if (/^(?:请|只|仅|查询|查看|列出|告诉我|这张表|这个网格|这张表格|有|共|多少|几个|个|单元格|数量|合并区域|合并格|哪些|[?,。!])+$/.test(text) &&
       /单元格|合并/.test(text) && /多少|几个|数量|哪些|列出|合并区域/.test(text))
     args = (/哪些|列出/.test(text) || !/多少|几个|数量/.test(text)) && text.includes("合并")
       ? { gridArtifactId, mode: "structure", filter: "merged", limit: 100 }
       : { gridArtifactId, mode: "summary" };
-  else return;
+  else return continueGrid(last, text);
   return { name: "get_pdf_grid", args: { gridArtifactId }, bindArgs: () => args, answer };
 }

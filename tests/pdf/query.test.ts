@@ -29,6 +29,7 @@ async function scanned(t: TestContext, maxToolCalls?: number) {
 
 for (const [query, mode] of [
   ["只看第1页网格，不要返回正文。", "tables"],
+  ["第1页只查网格，别查正文。", "tables"],
   ["只看第1页文字，忽略表格。", "text"],
   ["只查询第1页有多少个网格", "summary"],
   ["第1页的原文和候选网格都要看", "all"],
@@ -216,6 +217,7 @@ test("a semantic request can restrict optional Pi reads without forcing a page a
     ["帮我分析第1页的边界框，只看网格。", "tables", true],
     ["帮我解释第1页的验收要求，忽略表格。", "all", false],
     ["不要查看第1页。", "text", false],
+    ["别再查第1页。", "text", false],
   ] as const) {
     steps.push({ calls: [{ name: "get_pdf_page", id: "optional", arguments: { artifactId, page: 1, mode } }] },
       { chunks: ["由模型处理。"] });
@@ -270,6 +272,11 @@ test("optional page comparisons keep exclusions and reject ambiguous authorizati
   for (const [input, mode, allowed] of [
     ["比较第1页和第3页的网格，不要文字。", "tables", true],
     ["比较第1页和第3页的网格，不要文字。", "all", false],
+    ["分别查询第1页和第3页的网格，别再查正文。", "tables", true],
+    ["分别查询第1页和第3页的网格，别再查正文。", "all", false],
+    ["请检查第1页的候选网格，别逐字读取正文。", "tables", true],
+    ["请检查第1页的候选网格，别逐字读取正文。", "all", false],
+    ["请检查第1页的候选网格，别逐字读取正文。", "text", false],
     ["只看第1页和第3页的网格数量。", "tables", false],
     ["比较第1页和第3页的文字，忽略网格。", "tables", false],
     ["只看第1页文字和第3页网格。", "all", false],
@@ -288,6 +295,44 @@ test("optional page comparisons keep exclusions and reject ambiguous authorizati
     assert.equal(sent.isError, !allowed, input);
     assert.doesNotMatch(sent.content[0].text, /PRIVATE|textLength/);
   }
+});
+
+test("inventory page choices constrain Pi evidence reads without forcing a page projection or a workflow", async t => {
+  const { session, steps, messages, artifactId, turn } = await scanned(t);
+  const target = { artifactId, physicalPage: 1, candidateId: "p1-t0" };
+  const { data: { gridArtifactId } } = await turn("提取已定位的候选", "extract_pdf_grid", target, "完成");
+  assert.ok(typeof gridArtifactId === "string");
+  const grid = { name: "get_pdf_grid", id: "grid", arguments: { gridArtifactId, mode: "cells", cellId: "c1" } };
+  const pages = [1, 2, 3].map(page => ({ name: "get_pdf_page", id: "p" + page, arguments: { artifactId, page, mode: "all" } }));
+  const requests: [string, number[]][] = [
+    ["只对第1页做工程表格编目。", [1]],
+    ["给第1页和第3页做工程表格编目。", [1, 3]],
+    ["分别查第1页和第3页，作为工程表格编目依据。", [1, 3]],
+    ["给物理页 1、3 做工程表格编目。", [1, 3]],
+    ["编目范围是第2至3页。", [2, 3]],
+    ["对物理第二页至第三页编目。", [2, 3]],
+    ["给第1页（印刷第2页）做编目。", [1]],
+    ["按印刷页第2页编目。", []],
+    ["请编目第3至1页。", []],
+  ];
+  steps.push({ chunks: ["请先确认文件。"] });
+  assert.equal((await session.run(requests[0][0])).toolCalls, 0);
+  for (const [input, allowed] of requests) {
+    steps.push({ calls: [...pages, grid] }, { chunks: ["已检查授权范围。"] });
+    const run = await session.run(input);
+    assert.equal(run.status, "completed");
+    assert.equal(run.toolCalls, 4);
+    const results = messages.at(-1)!.filter(m => m.role === "toolResult");
+    assert.deepEqual(results.map(r => !r.isError), [1, 2, 3, 1].map(p => allowed.includes(p)), input);
+  }
+  steps.push({ calls: [pages[0], grid, { id: "extract", name: "extract_pdf_grid", arguments: target },
+    { id: "count", name: "get_pdf_page", arguments: { artifactId, page: 1, mode: "summary" } }] },
+    { chunks: ["仅核实候选数量。"] });
+  const restricted = await session.run("编目第1页和第3页，只看网格数量，别查正文。");
+  assert.deepEqual(restricted.committedIds, []);
+  const results = messages.at(-1)!.filter(m => m.role === "toolResult");
+  assert.deepEqual(results.map(r => !r.isError), [false, false, false, true]);
+  assert.doesNotMatch(JSON.stringify(results), /PRIVATE|cells|candidateTables/);
 });
 
 test("overbroad calls are constrained before Pi, terminal, events and history see the result", async t => {

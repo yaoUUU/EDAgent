@@ -17,6 +17,8 @@ interface ToolTarget { name: string; args: ToolData }
 /** Bind the reply to a read in this run. Only the model can request a prerequisite. */
 export interface RequiredTool {
   name: string;
+  /** Let the model plan its own intermediate calls before a required final write. */
+  allowOtherTools?: boolean;
   /** Set to false for side effects which must be explicitly dispatched by the model. */
   recover?: boolean;
   readonly args: ToolData | undefined;
@@ -100,7 +102,13 @@ export function createAgentRuntime(adapter: AgentAdapter, options: RuntimeOption
       if (!call) return;
       const { name, id, result, start } = call;
       const safe = options.sanitize?.(id) ?? id;
+      let metadata;
+      try {
+        const fields = result && registry.get(name)?.eventMetadata?.(call.args, result);
+        if (fields) metadata = Object.freeze({ ...fields });
+      } catch { /* Audit enrichment must not break tool settlement. */ }
       emit(runId, { type: `tool.${status}`, payload: {
+        sessionId, ...(metadata && { metadata }),
         status, toolName: registry.get(name)?.name ?? "unknown",
         toolCallId: /^[\w.:-]{1,128}$/.test(safe) ? safe : "redacted",
         durationMs: Math.round(performance.now() - start),
@@ -138,7 +146,11 @@ export function createAgentRuntime(adapter: AgentAdapter, options: RuntimeOption
         const { name } = call;
         let { args } = call;
         const target = required && (name === required.name ? required : required.prerequisite);
-        if (required) {
+        if (required && (!required.allowOtherTools || name === required.name)) {
+          if (required.allowOtherTools && observed?.ok) {
+            call.result = { ok: false, error: "call_conflict" };
+            return call.result;
+          }
           if (target?.name !== name || !matches(target.args, args) || !registry.accepts(name, args)) {
             call.result = { ok: false, error: "invalid_arguments" };
             return call.result;
@@ -150,7 +162,9 @@ export function createAgentRuntime(adapter: AgentAdapter, options: RuntimeOption
         }, options.toolTimeoutMs);
         call.result = result;
         // Keep the first successful read. An error supersedes it until a read succeeds again.
-        if (required && (!result.ok || (target === required && !observed?.ok))) observed = result;
+        if (required?.allowOtherTools) {
+          if (name === required.name) observed = result;
+        } else if (required && (!result.ok || (target === required && !observed?.ok))) observed = result;
         if (!result.ok && result.error === "cleanup_failed") {
           cleanupFailed = true;
           controller.abort();
@@ -172,7 +186,7 @@ export function createAgentRuntime(adapter: AgentAdapter, options: RuntimeOption
     try {
       if (!signal.aborted) {
         required = options.requireTool?.(text, sessionId);
-        if (required) control.tools = control.tools.filter(t =>
+        if (required && !required.allowOtherTools) control.tools = control.tools.filter(t =>
           t.name === required?.name || t.name === required?.prerequisite?.name);
         if (!adapter.tracksRequests) control.modelStart();
         const publishMessage = (event: AgentMessageEvent) => {

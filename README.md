@@ -9,13 +9,15 @@ EDAgent · Template Agent
 工程表模板智能体
 ```
 
-Template Agent 现有九个工具。P0.7.2 在 [Pi 原生工具调用](docs/p0.5-tool-calling.md)、[Python Runner](docs/p0.6-python-runner.md) 和 [PDF 扫描与查页](docs/p0.7.1-pdf-scan.md) 上增加 [网格提取与查询](docs/p0.7.2-pdf-grid.md)。扫描后可以提取一个候选片段的单元格、合并关系、字形、边线和图片位置。候选片段数不能当作业务表格数。当前未实现 OCR、跨页归并、业务分类或 Excel 生成。
+Template Agent 现有 11 个工具和 1 项授权 Skill。[P0.7.3.1 工程表格编目](docs/p0.7.3.1-inventory-skill.md) 可对指定 PDF 的少量物理页提出分类与制模建议，核对原稿证据并保存局部草稿。它沿用 [Pi 原生工具调用](docs/p0.5-tool-calling.md)、[Python Runner](docs/p0.6-python-runner.md)、[扫描查页](docs/p0.7.1-pdf-scan.md)和[网格提取](docs/p0.7.2-pdf-grid.md)。候选片段数不能当作业务表格数。尚未实现全篇自动编目、自动跨页归并、OCR 或 Excel 生成。
+
+用 `/skills` 查看清单，用 `/skills engineering-form-inventory` 查看版本、摘要和依赖工具。支持工具调用的模型可以响应“请对第一份 PDF 的物理第 1 页做工程表格编目并保存草稿”。提交时明确文件、物理页和保存意图。每份草稿最多 6 页、8 个归属片段。用 `pnpm test:inventory` 在本地跑通合成 PDF 的完整流程。普通 Mock CLI 只返回固定问候。
 
 查页支持统计、文字、候选网格或两者。“下一页”和“上一页”沿用最近明确的模式，从新页开头读取。多页查询由模型规划，每次调用均检查用户限定的内容。单页的[读取范围和分页规则](docs/p0.7.1-pdf-scan.md#查页范围和续读)适用于模型主动查页和应用补读。
 
 例如，扫描后依次问“提取第 23 页第一个表格的单元格结构”“这张表有多少个单元格？有哪些合并区域？”“前 10 个单元格的文字是什么？”“继续看后面的 10 个”。提取工具 `extract_pdf_grid` 创建独立产物，`get_pdf_grid` 按需返回摘要、结构、文字或证据。结构检查标为 `needs_review` 时请回看原稿。原文和原稿证据明文留在本地，查询选中的内容会进入模型请求。
 
-将允许处理的普通文件放进 `workspace/input/`，也可用 `EDAGENT_WORKSPACE_DIR` 指定独立工作空间。用 `/tools` 查看工具，任务写入 `workspace/tasks/`，解析产物写入 `workspace/artifacts/`。模型能看到文件名、元数据和检查或扫描摘要。查页时，模型可以收到所选范围的结果。使用外部模型前请确认有权发送相应内容和成功问答历史。`/reset` 撤销引用，本地文件保留。
+将允许处理的普通文件放进 `workspace/input/`，也可用 `EDAGENT_WORKSPACE_DIR` 指定独立工作空间。用 `/tools` 查看工具，任务写入 `workspace/tasks/`，解析产物和编目草稿分目录写入 `workspace/artifacts/`。模型能看到文件名、元数据和检查或扫描摘要。查页时，模型可以收到所选范围的结果。使用外部模型前请确认有权发送相应内容和成功问答历史。`/reset` 撤销引用，本地文件保留。
 
 ## 环境要求
 
@@ -56,6 +58,8 @@ pnpm python:check
 pnpm test:python
 pnpm test:pdf
 pnpm test:grid
+pnpm test:skills
+pnpm test:inventory
 pnpm dev
 ```
 
@@ -64,6 +68,7 @@ pnpm dev
 - `test` 编译 TypeScript 测试到 `tests/dist/`，用 `node:test` 运行初始化、运行时及模拟 DeepSeek 请求的离线测试。在线测试单独存放。
 - `test:pdf` 使用离线夹具、真实解析器和 Pi 循环。另用 `pnpm test:pdf:reference` 在具备只读 Lab 样本和 Git 标签的环境中核对两份规范。上述测试均不自动安装依赖。
 - `test:grid` 用合成 PDF 验证网格提取、查询、授权与 Pi。另用 `pnpm test:grid:reference` 在有 Lab 的环境中检查七个候选，保留 `.runtime/grid-reference-*/comparison.json` 和产物。单独执行 `pnpm test:live:grid` 会调用 DeepSeek，使用临时合成 PDF，可能收费。
+- `test:skills` 验证受信加载、隔离和 CLI。`test:inventory` 验证真实 Pi、离线 Mock、实际 PDF 工具与草稿。另用 `pnpm test:inventory:reference` 只读使用 Lab 的真实 PDF，在 `.runtime/inventory-reference-*/` 保留本地报告。单独执行 `pnpm test:live:inventory` 将临时合成样本的查询结果发给 DeepSeek，可能收费。
 - `dev` 输出初始化 JSON 和一次 Mock 演示。确认 `project` 为 `EDAgent`、`pi.loaded` 为 `true`、两项 Pi 版本均为 `1.11.0`。随后应依次看到 `run.started`、`message.started`、两条 `message.delta`、`message.completed` 和 `run.completed`，最终文本为 `Hello from the Mock model.`，退出码为 `0`。
 
 直接执行 `node apps/template-agent/dist/index.js` 可以单独获取 P0.1 的初始化 JSON。生命周期、事件和模型接入说明见 [P0.2 运行时](docs/p0.2-runtime.md)。

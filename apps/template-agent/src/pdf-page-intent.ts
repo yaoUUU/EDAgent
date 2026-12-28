@@ -1,5 +1,6 @@
 import type { ToolData } from "@edagent/harness";
 import { pageModes, type PageMode } from "./tools/pdf-page.js";
+import { maxPages } from "./tools/pdf-protocol.js";
 
 // Read common Chinese page numbers as well as decimal numbers (including full-width digits).
 export function pageNumber(value: string) {
@@ -11,6 +12,42 @@ export function pageNumber(value: string) {
   if (!parts) return;
   return Number(parts[1] ?? 0) * 1000 + Number(parts[2] ?? 0) * 100 +
     Number(parts[3] === "" ? 1 : parts[3] ?? 0) * 10 + Number(parts[4] ?? 0);
+}
+
+const numeral = "[0-9零〇一二两三四五六七八九十百千]+";
+const pageList = numeral + "(?:页?(?:、|,|以及|和|与|[至到~—–-])(?:物理)?第?" + numeral + ")*";
+const inventoryRange = new RegExp("物理页(?:码)?[为:=]?第?(" + pageList + ")页?|(?:物理)?第(?:物理)?(" + pageList + ")页", "g");
+// Page selectors are checked before tokenization. Apply the same compound-word
+// boundary there and in the content parser, including when a verb follows 分别.
+const standaloneBie = "(?<![分判辨识区鉴甄特个级性类差告离送道派])别";
+const readModifiers = "(?:再|去|直接|先|逐字)*";
+const pageProhibition = new RegExp(
+  "(?:" + standaloneBie + "|不要|不必|不需要|不用|无需|禁止|不)" + readModifiers + "(?:看|查|读|提取|显示|打开|调用)",
+);
+const inventoryPageProhibition = new RegExp(
+  "(?:" + standaloneBie + "|禁止|不要|不必|不需要|不用|无需|不|排除|跳过)" +
+  readModifiers + "(?:查看|查询|读取|看|查|读|处理|编目)?$",
+);
+
+// Bind explicit physical pages only. A standard number, table number or printed
+// page is not a selector. This scope never initiates tool calls.
+export function inventoryPages(input: string): number[] | undefined {
+  const text = input.normalize("NFKC").replace(/\s+/g, "");
+  if (!/编目|submit_inventory_draft/.test(text)) return;
+  const selected = new Set<number>();
+  for (const match of text.matchAll(inventoryRange)) {
+    const prefix = text.slice(0, match.index);
+    if (/印刷(?:页码?)?[为:=]?$/.test(prefix)) continue;
+    if (inventoryPageProhibition.test(prefix)) return [];
+    for (const range of (match[1] ?? match[2]).replace(/页|物理|第/g, "").split(/、|,|以及|和|与/)) {
+      const bounds = range.split(/[至到~—–-]/);
+      const first = pageNumber(bounds[0]), last = pageNumber(bounds[1] ?? bounds[0]);
+      if (bounds.length > 2 || !first || !last || last < first || last > maxPages) return [];
+      for (let page = first; page <= last; page++) selected.add(page);
+    }
+  }
+  if (selected.size) return [...selected];
+  if (/印刷(?:页码?)?[为:=]?第?[0-9零〇一二两三四五六七八九十百千]/.test(text)) return [];
 }
 
 export interface PageIntent {
@@ -46,11 +83,15 @@ const words = {
 };
 const vocabulary = Object.entries(words).flatMap(([kind, group]) =>
   group.split(" ").map(word => ({ word, kind }))).sort((a, b) => b.word.length - a.word.length);
+const bieTargets = [words.read, words.text, words.grid, words.details, words.count, "把 让 给 说"].join(" ").replaceAll(" ", "|");
+const bieExclusion = new RegExp(standaloneBie + "(?=" + readModifiers + "(?:" + bieTargets + ")|[,。.!?;]|$)", "y");
 
 const parameters = { offset: "offset", limit: "limit", candidateoffset: "candidateOffset", candidatelimit: "candidateLimit" } as const;
 
 export function pageIntent(input: string, lastPage?: number, lastMode?: PageMode): PageIntent | undefined {
   let text = input.normalize("NFKC").toLowerCase().replace(/\bpage\s+(\d+)\b/g, "第$1页").replace(/\s+/g, "");
+  const inventory = inventoryPages(input);
+  if (inventory) text = text.replace(/表格的?编目/g, "编目");
   const target = /第(?:物理)?(\d+|[零〇一二两三四五六七八九十百千]+)页|([上下])一?页/g;
   const pages = [...text.matchAll(target)];
   const relative = pages.length === 1 && !!pages[0][2];
@@ -60,8 +101,7 @@ export function pageIntent(input: string, lastPage?: number, lastMode?: PageMode
       direction ? Number(lastPage) + (direction === "下" ? 1 : -1) : pageNumber(number));
     // A prohibition or an unresolved relative page must not authorize a guessed target.
     if (!numbers.every((n): n is number => Number.isSafeInteger(n)) ||
-        /(?:别|不要|不必|不需要|不用|无需|禁止|不)(?:再|去|直接)?(?:看|查|读|提取|显示|打开|调用)/.test(
-          text.slice(0, pages.at(-1)!.index))) return { resume: false, optional: true, invalid: true };
+        pageProhibition.test(text.slice(0, pages.at(-1)!.index))) return { resume: false, optional: true, invalid: true };
     if (numbers.length === 1) intent.page = numbers[0];
     else {
       // Let Pi plan multiple calls. The scope below still applies to each one.
@@ -69,6 +109,11 @@ export function pageIntent(input: string, lastPage?: number, lastMode?: PageMode
       intent.pages = numbers;
     }
     text = text.replace(target, "");
+  }
+  if (inventory) {
+    if (inventory.length === 1) intent.page = inventory[0];
+    intent.pages = inventory.length === 1 ? undefined : inventory;
+    intent.optional = true;
   }
   text = text.replace(/(candidateoffset|candidatelimit|offset|limit|mode)(?:=|:|为)?([+-]?\d+(?:\.\d+)?|summary|tables|text|all|[a-z]*)/g,
     (_, key: keyof typeof parameters | "mode", value: string) => {
@@ -88,7 +133,12 @@ export function pageIntent(input: string, lastPage?: number, lastMode?: PageMode
   let negative = false;
   let limited = false;
   for (let pos = 0; pos < text.length;) {
-    const term = vocabulary.find(({ word }) => text.startsWith(word, pos));
+    const term = vocabulary.find(({ word }) => {
+      if (!text.startsWith(word, pos)) return false;
+      if (word !== "别") return true;
+      bieExclusion.lastIndex = pos;
+      return bieExclusion.test(text);
+    });
     if (!term) {
       intent.optional = true;
       pos++;
@@ -112,7 +162,11 @@ export function pageIntent(input: string, lastPage?: number, lastMode?: PageMode
   }
   const textRange = intent.offset !== undefined || intent.limit !== undefined;
   const tableRange = intent.candidateOffset !== undefined || intent.candidateLimit !== undefined;
-  if (!pages.length && intent.page === undefined && !intent.resume && !limited && !textRange && !tableRange) return;
+  // “只对第 1 页做工程表格编目” limits the page, not the kind of evidence.
+  // Explicit exclusions, read modes and bounded slices still apply.
+  if (inventory && !intent.invalid && !intent.mode && !textRange && !tableRange && !negative && !excluded.size &&
+      (!limited || !wanted.size)) return;
+  if (!pages.length && !intent.pages && intent.page === undefined && !intent.resume && !limited && !textRange && !tableRange) return;
   if (intent.optional && !limited && !textRange && !tableRange && !intent.mode && !intent.pages && !relative) return;
   if (!pages.length && !intent.resume && !textRange && !tableRange && !intent.mode &&
       !wanted.size && !excluded.size) return;
