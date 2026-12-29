@@ -184,17 +184,23 @@ export function aggregate(task: InventoryTask, pages: ScannedPage[], drafts: Che
     if (!opinions.length) return [];
     const fragmentIds = [...part].sort();
     const tableId = stable("table", source, fragmentIds);
-    const conflicts = fields.filter(field => values(opinions, field).length > 1);
+    const conflicts: (typeof fields[number] | "continuationType")[] =
+      fields.filter(field => values(opinions, field).length > 1);
     const pick = (field: typeof fields[number]) => conflicts.includes(field) ? null : values(opinions, field)[0] ?? null;
     const evidenceRefs = unique(opinions.flatMap(p => p.evidenceRefs));
     const physicalPages = unique(part.map(id => fragmentById.get(id)!.physicalPage)).sort((a, b) => a - b);
+    const isCrossPage = physicalPages.length > 1;
+    const continuationTypes = unique(opinions.filter(p => p.isCrossPage && p.fragmentIds.every(id => part.includes(id)))
+      .flatMap(p => p.continuationType === "titled" || p.continuationType === "untitled" ? [p.continuationType] : []));
+    const continuationType = !isCrossPage ? "none" : continuationTypes.length === 1 ? continuationTypes[0] : "unknown";
+    if (isCrossPage && continuationTypes.length > 1) conflicts.push("continuationType");
     const identityEvidenceRefs = unique(opinions.flatMap(p => p.identityEvidenceRefs));
     const contextPages = unique(identityEvidenceRefs.map(id => evidence.get(id)!.physicalPage)
       .filter(page => !physicalPages.includes(page))).sort((a, b) => a - b);
     if (conflicts.length)
       review("cross_batch_field_conflict", "不同草稿对同一原稿片段提出了冲突判断：" + conflicts.join("、"), fragmentIds,
         evidenceRefs, physicalPages);
-    return [{ tableId, fragmentIds, physicalPages, contextPages, isCrossPage: physicalPages.length > 1,
+    return [{ tableId, fragmentIds, physicalPages, contextPages, isCrossPage, continuationType,
       title: pick("title"), tableNumber: pick("tableNumber"), fillingCode: pick("fillingCode"),
       codePlaceholder: pick("codePlaceholder"), category: pick("category") ?? "unknown",
       shouldCreateTemplate: pick("shouldCreateTemplate") ?? "undecided", evidenceRefs, identityEvidenceRefs, conflicts,

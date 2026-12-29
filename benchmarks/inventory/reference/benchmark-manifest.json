@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "version": "p0.7.4-lab-v1",
+  "references": {
+    "1192": {
+      "file": "1192.json",
+      "sha256": "810dd9cebdee7a14658034058ec158bd3c89f0fed0b131a45e5ab0a9b3db9624"
+    },
+    "1197": {
+      "file": "1197.json",
+      "sha256": "d733982f5ac011857fac16869446938816e0ec3f585bf24d9bef04c88c12baf5"
+    }
+  },
+  "samples": [
+    {
+      "id": "1197-47-51",
+      "source": "1197",
+      "startPage": 47,
+      "endPage": 51,
+      "batchPages": 1
+    },
+    {
+      "id": "1197-14-25",
+      "source": "1197",
+      "startPage": 14,
+      "endPage": 25,
+      "batchPages": 2
+    },
+    {
+      "id": "1197-105-107",
+      "source": "1197",
+      "startPage": 105,
+      "endPage": 107,
+      "batchPages": 1
+    },
+    {
+      "id": "1197-150-158",
+      "source": "1197",
+      "startPage": 150,
+      "endPage": 158,
+      "batchPages": 2
+    },
+    {
+      "id": "1192-11-22",
+      "source": "1192",
+      "startPage": 11,
+      "endPage": 22,
+      "batchPages": 2
+    }
+  ]
+}

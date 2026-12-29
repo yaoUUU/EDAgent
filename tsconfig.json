@@ -5,6 +5,7 @@
     { "path": "./packages/python-runner" },
     { "path": "./packages/harness" },
     { "path": "./packages/pi-adapter" },
-    { "path": "./apps/template-agent" }
+    { "path": "./apps/template-agent" },
+    { "path": "./benchmarks/inventory" }
   ]
 }

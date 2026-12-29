@@ -1,0 +1,1531 @@
+{
+  "schemaVersion": 1,
+  "version": "p0.7.4-lab-v1",
+  "source": {
+    "number": "DB33/T 1192-2020",
+    "name": "建筑工程施工质量验收检查用表标准",
+    "path": "experiments/EXP-001-DB33-1192/source/DB33-T1192-2020.pdf",
+    "sha256": "8d27a7c966a290a1cc9ba0ed034b42d8f3be66e7a9c012958da8c96cc6de8c8f",
+    "size": 1205894,
+    "pageCount": 49
+  },
+  "provenance": {
+    "labTag": "exp-002.4",
+    "labCommit": "3b9e3bce4a727a3e604ea610ec55921d3e154884",
+    "files": {
+      "experiments/EXP-001-DB33-1192/inventory/pages.csv": "77270da36e9da479192b7677f329077104922f2e3887be00a93145f8bbfd185b",
+      "experiments/EXP-001-DB33-1192/inventory/tables.csv": "6c79d2c645e3f8b1d82b3bb4e8f54d66abe9aee58a361bbcde66f560fcada3df",
+      "experiments/EXP-001-DB33-1192/report.md": "930765cdd6ec56b3f8a8a11b0a98f6b372d7e3e5022bc4cf4115c34dda4343c2"
+    }
+  },
+  "pages": [
+    {
+      "physicalPage": 1,
+      "printedPage": null,
+      "history": {
+        "PDF页": "1",
+        "印刷页": "封面",
+        "表号与关系": "",
+        "识别说明": "无独立表体"
+      }
+    },
+    {
+      "physicalPage": 2,
+      "printedPage": "I",
+      "history": {
+        "PDF页": "2",
+        "印刷页": "I",
+        "表号与关系": "",
+        "识别说明": "无独立表体"
+      }
+    },
+    {
+      "physicalPage": 3,
+      "printedPage": "II",
+      "history": {
+        "PDF页": "3",
+        "印刷页": "II",
+        "表号与关系": "",
+        "识别说明": "无独立表体"
+      }
+    },
+    {
+      "physicalPage": 4,
+      "printedPage": "III",
+      "history": {
+        "PDF页": "4",
+        "印刷页": "III",
+        "表号与关系": "",
+        "识别说明": "无独立表体"
+      }
+    },
+    {
+      "physicalPage": 5,
+      "printedPage": "IV",
+      "history": {
+        "PDF页": "5",
+        "印刷页": "IV",
+        "表号与关系": "",
+        "识别说明": "无独立表体"
+      }
+    },
+    {
+      "physicalPage": 6,
+      "printedPage": "1",
+      "history": {
+        "PDF页": "6",
+        "印刷页": "1",
+        "表号与关系": "",
+        "识别说明": "无独立表体"
+      }
+    },
+    {
+      "physicalPage": 7,
+      "printedPage": "2",
+      "history": {
+        "PDF页": "7",
+        "印刷页": "2",
+        "表号与关系": "",
+        "识别说明": "无独立表体"
+      }
+    },
+    {
+      "physicalPage": 8,
+      "printedPage": "3",
+      "history": {
+        "PDF页": "8",
+        "印刷页": "3",
+        "表号与关系": "",
+        "识别说明": "无独立表体"
+      }
+    },
+    {
+      "physicalPage": 9,
+      "printedPage": "4",
+      "history": {
+        "PDF页": "9",
+        "印刷页": "4",
+        "表号与关系": "表3.0.1",
+        "识别说明": "表体或续页"
+      }
+    },
+    {
+      "physicalPage": 10,
+      "printedPage": "5",
+      "history": {
+        "PDF页": "10",
+        "印刷页": "5",
+        "表号与关系": "",
+        "识别说明": "无独立表体"
+      }
+    },
+    {
+      "physicalPage": 11,
+      "printedPage": "6",
+      "history": {
+        "PDF页": "11",
+        "印刷页": "6",
+        "表号与关系": "表3.0.9",
+        "识别说明": "表体或续页"
+      }
+    },
+    {
+      "physicalPage": 12,
+      "printedPage": "7",
+      "history": {
+        "PDF页": "12",
+        "印刷页": "7",
+        "表号与关系": "",
+        "识别说明": "图4.0.9为编号示意图"
+      }
+    },
+    {
+      "physicalPage": 13,
+      "printedPage": "8",
+      "history": {
+        "PDF页": "13",
+        "印刷页": "8",
+        "表号与关系": "表5.0.5",
+        "识别说明": "表体或续页"
+      }
+    },
+    {
+      "physicalPage": 14,
+      "printedPage": "9",
+      "history": {
+        "PDF页": "14",
+        "印刷页": "9",
+        "表号与关系": "表5.0.5（续）、表5.0.6",
+        "识别说明": "表体或续页"
+      }
+    },
+    {
+      "physicalPage": 15,
+      "printedPage": "10",
+      "history": {
+        "PDF页": "15",
+        "印刷页": "10",
+        "表号与关系": "表5.0.6（续）、表5.0.7",
+        "识别说明": "表体或续页"
+      }
+    },
+    {
+      "physicalPage": 16,
+      "printedPage": "11",
+      "history": {
+        "PDF页": "16",
+        "印刷页": "11",
+        "表号与关系": "表5.0.7（续）、表5.0.8-1",
+        "识别说明": "表体或续页"
+      }
+    },
+    {
+      "physicalPage": 17,
+      "printedPage": "12",
+      "history": {
+        "PDF页": "17",
+        "印刷页": "12",
+        "表号与关系": "表5.0.8-2",
+        "识别说明": "表体或续页"
+      }
+    },
+    {
+      "physicalPage": 18,
+      "printedPage": "13",
+      "history": {
+        "PDF页": "18",
+        "印刷页": "13",
+        "表号与关系": "表5.0.8-2（续）",
+        "识别说明": "表体或续页"
+      }
+    },
+    {
+      "physicalPage": 19,
+      "printedPage": "14",
+      "history": {
+        "PDF页": "19",
+        "印刷页": "14",
+        "表号与关系": "表5.0.8-2（续）",
+        "识别说明": "表体或续页"
+      }
+    },
+    {
+      "physicalPage": 20,
+      "printedPage": "15",
+      "history": {
+        "PDF页": "20",
+        "印刷页": "15",
+        "表号与关系": "表5.0.8-3",
+        "识别说明": "表体或续页"
+      }
+    },
+    {
+      "physicalPage": 21,
+      "printedPage": "16",
+      "history": {
+        "PDF页": "21",
+        "印刷页": "16",
+        "表号与关系": "表5.0.8-3（续）、表5.0.8-4",
+        "识别说明": "表体或续页"
+      }
+    },
+    {
+      "physicalPage": 22,
+      "printedPage": "17",
+      "history": {
+        "PDF页": "22",
+        "印刷页": "17",
+        "表号与关系": "表5.0.8-4（续）",
+        "识别说明": "表体或续页"
+      }
+    },
+    {
+      "physicalPage": 23,
+      "printedPage": "18",
+      "history": {
+        "PDF页": "23",
+        "印刷页": "18",
+        "表号与关系": "表5.0.9-1",
+        "识别说明": "表体或续页"
+      }
+    },
+    {
+      "physicalPage": 24,
+      "printedPage": "19",
+      "history": {
+        "PDF页": "24",
+        "印刷页": "19",
+        "表号与关系": "表5.0.9-2",
+        "识别说明": "表体或续页"
+      }
+    },
+    {
+      "physicalPage": 25,
+      "printedPage": "20",
+      "history": {
+        "PDF页": "25",
+        "印刷页": "20",
+        "表号与关系": "表5.0.9-3、表5.0.10",
+        "识别说明": "表体或续页"
+      }
+    },
+    {
+      "physicalPage": 26,
+      "printedPage": "21",
+      "history": {
+        "PDF页": "26",
+        "印刷页": "21",
+        "表号与关系": "表5.0.10（续）",
+        "识别说明": "表体或续页"
+      }
+    },
+    {
+      "physicalPage": 27,
+      "printedPage": "22",
+      "history": {
+        "PDF页": "27",
+        "印刷页": "22",
+        "表号与关系": "",
+        "识别说明": "无独立表体"
+      }
+    },
+    {
+      "physicalPage": 28,
+      "printedPage": "23",
+      "history": {
+        "PDF页": "28",
+        "印刷页": "23",
+        "表号与关系": "表A",
+        "识别说明": "表体或续页"
+      }
+    },
+    {
+      "physicalPage": 29,
+      "printedPage": "24",
+      "history": {
+        "PDF页": "29",
+        "印刷页": "24",
+        "表号与关系": "表A（续）",
+        "识别说明": "表体或续页"
+      }
+    },
+    {
+      "physicalPage": 30,
+      "printedPage": "25",
+      "history": {
+        "PDF页": "30",
+        "印刷页": "25",
+        "表号与关系": "表A（续）",
+        "识别说明": "表体或续页"
+      }
+    },
+    {
+      "physicalPage": 31,
+      "printedPage": "26",
+      "history": {
+        "PDF页": "31",
+        "印刷页": "26",
+        "表号与关系": "表A（续）",
+        "识别说明": "表体或续页"
+      }
+    },
+    {
+      "physicalPage": 32,
+      "printedPage": "27",
+      "history": {
+        "PDF页": "32",
+        "印刷页": "27",
+        "表号与关系": "表A（续）",
+        "识别说明": "表体或续页"
+      }
+    },
+    {
+      "physicalPage": 33,
+      "printedPage": "28",
+      "history": {
+        "PDF页": "33",
+        "印刷页": "28",
+        "表号与关系": "表A（续）",
+        "识别说明": "表体或续页"
+      }
+    },
+    {
+      "physicalPage": 34,
+      "printedPage": "29",
+      "history": {
+        "PDF页": "34",
+        "印刷页": "29",
+        "表号与关系": "表B",
+        "识别说明": "表体或续页"
+      }
+    },
+    {
+      "physicalPage": 35,
+      "printedPage": "30",
+      "history": {
+        "PDF页": "35",
+        "印刷页": "30",
+        "表号与关系": "表C.0.1-1、表C.0.1-2",
+        "识别说明": "表体或续页"
+      }
+    },
+    {
+      "physicalPage": 36,
+      "printedPage": "31",
+      "history": {
+        "PDF页": "36",
+        "印刷页": "31",
+        "表号与关系": "",
+        "识别说明": "无独立表体"
+      }
+    },
+    {
+      "physicalPage": 37,
+      "printedPage": "32",
+      "history": {
+        "PDF页": "37",
+        "印刷页": "32",
+        "表号与关系": "",
+        "识别说明": "条文说明，无独立表体"
+      }
+    },
+    {
+      "physicalPage": 38,
+      "printedPage": "33",
+      "history": {
+        "PDF页": "38",
+        "印刷页": "33",
+        "表号与关系": "",
+        "识别说明": "条文说明，无独立表体"
+      }
+    },
+    {
+      "physicalPage": 39,
+      "printedPage": "34",
+      "history": {
+        "PDF页": "39",
+        "印刷页": "34",
+        "表号与关系": "",
+        "识别说明": "条文说明，无独立表体"
+      }
+    },
+    {
+      "physicalPage": 40,
+      "printedPage": "35",
+      "history": {
+        "PDF页": "40",
+        "印刷页": "35",
+        "表号与关系": "",
+        "识别说明": "条文说明，无独立表体"
+      }
+    },
+    {
+      "physicalPage": 41,
+      "printedPage": "36",
+      "history": {
+        "PDF页": "41",
+        "印刷页": "36",
+        "表号与关系": "",
+        "识别说明": "条文说明，无独立表体"
+      }
+    },
+    {
+      "physicalPage": 42,
+      "printedPage": "37",
+      "history": {
+        "PDF页": "42",
+        "印刷页": "37",
+        "表号与关系": "",
+        "识别说明": "条文说明，无独立表体"
+      }
+    },
+    {
+      "physicalPage": 43,
+      "printedPage": "38",
+      "history": {
+        "PDF页": "43",
+        "印刷页": "38",
+        "表号与关系": "",
+        "识别说明": "条文说明，无独立表体"
+      }
+    },
+    {
+      "physicalPage": 44,
+      "printedPage": "39",
+      "history": {
+        "PDF页": "44",
+        "印刷页": "39",
+        "表号与关系": "",
+        "识别说明": "条文说明，无独立表体"
+      }
+    },
+    {
+      "physicalPage": 45,
+      "printedPage": "40",
+      "history": {
+        "PDF页": "45",
+        "印刷页": "40",
+        "表号与关系": "",
+        "识别说明": "条文说明，无独立表体"
+      }
+    },
+    {
+      "physicalPage": 46,
+      "printedPage": "41",
+      "history": {
+        "PDF页": "46",
+        "印刷页": "41",
+        "表号与关系": "",
+        "识别说明": "条文说明，无独立表体"
+      }
+    },
+    {
+      "physicalPage": 47,
+      "printedPage": "42",
+      "history": {
+        "PDF页": "47",
+        "印刷页": "42",
+        "表号与关系": "",
+        "识别说明": "条文说明，无独立表体"
+      }
+    },
+    {
+      "physicalPage": 48,
+      "printedPage": "43",
+      "history": {
+        "PDF页": "48",
+        "印刷页": "43",
+        "表号与关系": "",
+        "识别说明": "条文说明，无独立表体"
+      }
+    },
+    {
+      "physicalPage": 49,
+      "printedPage": "44",
+      "history": {
+        "PDF页": "49",
+        "印刷页": "44",
+        "表号与关系": "",
+        "识别说明": "条文说明，无独立表体"
+      }
+    }
+  ],
+  "tables": [
+    {
+      "id": "ref-44d6679d232c01346e97910f",
+      "tableNumber": "3.0.1",
+      "title": "施工现场质量管理检查记录",
+      "fillingCode": "000001",
+      "category": "engineering_record",
+      "shouldCreateTemplate": "yes",
+      "continuationType": "none",
+      "titlePage": 9,
+      "physicalPages": [
+        9
+      ],
+      "printedPages": [
+        "4"
+      ],
+      "fragments": [
+        {
+          "id": "1192-p9-f0",
+          "physicalPage": 9,
+          "historicalIndex": 0,
+          "boundingBox": [
+            83.2116923076923,
+            203.85999999999999,
+            509.3521153846154,
+            735.87
+          ],
+          "printedPage": "4"
+        }
+      ],
+      "history": {
+        "row": 2,
+        "basis": "自检结果、检查结论及双方签字",
+        "raw": {
+          "表格编号": "表3.0.1",
+          "表格名称": "施工现场质量管理检查记录",
+          "原表编号栏": "000001",
+          "PDF物理页码": "9",
+          "规范印刷页码": "4",
+          "表格类型": "工程检查记录表格",
+          "是否跨页": "否",
+          "是否存在续表": "否",
+          "复杂程度": "中",
+          "是否制作Excel": "是",
+          "判断依据": "自检结果、检查结论及双方签字",
+          "文件": "3.0.1.xlsx"
+        }
+      },
+      "confirmation": "unreviewed"
+    },
+    {
+      "id": "ref-bc331b04a818de9404891e56",
+      "tableNumber": "3.0.9",
+      "title": "检验批最小抽样数量",
+      "fillingCode": null,
+      "category": "parameter_standard",
+      "shouldCreateTemplate": "no",
+      "continuationType": "none",
+      "titlePage": 11,
+      "physicalPages": [
+        11
+      ],
+      "printedPages": [
+        "6"
+      ],
+      "fragments": [
+        {
+          "id": "1192-p11-f0",
+          "physicalPage": 11,
+          "historicalIndex": 0,
+          "boundingBox": [
+            83.184,
+            267.04999999999995,
+            509.38,
+            329.21
+          ],
+          "printedPage": "6"
+        }
+      ],
+      "history": {
+        "row": 3,
+        "basis": "检验批容量与最小抽样数对照，无签署区",
+        "raw": {
+          "表格编号": "表3.0.9",
+          "表格名称": "检验批最小抽样数量",
+          "原表编号栏": "",
+          "PDF物理页码": "11",
+          "规范印刷页码": "6",
+          "表格类型": "参数对照表格",
+          "是否跨页": "否",
+          "是否存在续表": "否",
+          "复杂程度": "低",
+          "是否制作Excel": "否",
+          "判断依据": "检验批容量与最小抽样数对照，无签署区",
+          "文件": ""
+        }
+      },
+      "confirmation": "unreviewed"
+    },
+    {
+      "id": "ref-80afda11a8ba81c07869fa4e",
+      "tableNumber": "5.0.5",
+      "title": "检验批质量验收记录",
+      "fillingCode": "□□-□□-□□-□□□(□)",
+      "category": "engineering_record",
+      "shouldCreateTemplate": "yes",
+      "continuationType": "untitled",
+      "titlePage": 13,
+      "physicalPages": [
+        13,
+        14
+      ],
+      "printedPages": [
+        "8",
+        "9"
+      ],
+      "fragments": [
+        {
+          "id": "1192-p13-f0",
+          "physicalPage": 13,
+          "historicalIndex": 0,
+          "boundingBox": [
+            83.264,
+            670.1199999999999,
+            509.29944444444453,
+            762.54
+          ],
+          "printedPage": "8"
+        },
+        {
+          "id": "1192-p14-f0",
+          "physicalPage": 14,
+          "historicalIndex": 0,
+          "boundingBox": [
+            83.21748837209302,
+            72.7996666666666,
+            509.34616279069775,
+            373.15999999999997
+          ],
+          "printedPage": "9"
+        }
+      ],
+      "history": {
+        "row": 4,
+        "basis": "主控与一般项目、抽样、检查结果与验收结论",
+        "raw": {
+          "表格编号": "表5.0.5",
+          "表格名称": "检验批质量验收记录",
+          "原表编号栏": "□□-□□-□□-□□□(□)",
+          "PDF物理页码": "13–14",
+          "规范印刷页码": "8–9",
+          "表格类型": "工程验收记录表格",
+          "是否跨页": "是",
+          "是否存在续表": "是，未另标题",
+          "复杂程度": "高",
+          "是否制作Excel": "是",
+          "判断依据": "主控与一般项目、抽样、检查结果与验收结论",
+          "文件": "5.0.5.xlsx"
+        }
+      },
+      "confirmation": "unreviewed"
+    },
+    {
+      "id": "ref-926547524fbe9b0d81345039",
+      "tableNumber": "5.0.6",
+      "title": "分项工程质量验收记录",
+      "fillingCode": "□□-□□-□□-000(0)",
+      "category": "engineering_record",
+      "shouldCreateTemplate": "yes",
+      "continuationType": "untitled",
+      "titlePage": 14,
+      "physicalPages": [
+        14,
+        15
+      ],
+      "printedPages": [
+        "9",
+        "10"
+      ],
+      "fragments": [
+        {
+          "id": "1192-p14-f1",
+          "physicalPage": 14,
+          "historicalIndex": 1,
+          "boundingBox": [
+            83.21748837209302,
+            439.10999999999996,
+            509.34616279069775,
+            748.035
+          ],
+          "printedPage": "9"
+        },
+        {
+          "id": "1192-p15-f0",
+          "physicalPage": 15,
+          "historicalIndex": 0,
+          "boundingBox": [
+            83.21723076923077,
+            72.77974999999992,
+            509.34676923076927,
+            305.23999999999995
+          ],
+          "printedPage": "10"
+        }
+      ],
+      "history": {
+        "row": 5,
+        "basis": "检验批明细、施工检查及监理验收",
+        "raw": {
+          "表格编号": "表5.0.6",
+          "表格名称": "分项工程质量验收记录",
+          "原表编号栏": "□□-□□-□□-000(0)",
+          "PDF物理页码": "14–15",
+          "规范印刷页码": "9–10",
+          "表格类型": "工程验收记录表格",
+          "是否跨页": "是",
+          "是否存在续表": "是，未另标题",
+          "复杂程度": "高",
+          "是否制作Excel": "是",
+          "判断依据": "检验批明细、施工检查及监理验收",
+          "文件": "5.0.6.xlsx"
+        }
+      },
+      "confirmation": "unreviewed"
+    },
+    {
+      "id": "ref-370487df1dff912c53dccc6b",
+      "tableNumber": "5.0.7",
+      "title": "分部(子分部)工程质量验收记录",
+      "fillingCode": "□□-□□-00-000(0)",
+      "category": "engineering_record",
+      "shouldCreateTemplate": "yes",
+      "continuationType": "untitled",
+      "titlePage": 15,
+      "physicalPages": [
+        15,
+        16
+      ],
+      "printedPages": [
+        "10",
+        "11"
+      ],
+      "fragments": [
+        {
+          "id": "1192-p15-f1",
+          "physicalPage": 15,
+          "historicalIndex": 1,
+          "boundingBox": [
+            83.21723076923077,
+            372.10974999999996,
+            509.34676923076927,
+            754.5000074999999
+          ],
+          "printedPage": "10"
+        },
+        {
+          "id": "1192-p16-f0",
+          "physicalPage": 16,
+          "historicalIndex": 0,
+          "boundingBox": [
+            83.22635294117647,
+            72.2872,
+            509.3376470588235,
+            118.05199999999992
+          ],
+          "printedPage": "11"
+        }
+      ],
+      "history": {
+        "row": 6,
+        "basis": "分项汇总、验收结论、五方签名及表注",
+        "raw": {
+          "表格编号": "表5.0.7",
+          "表格名称": "分部(子分部)工程质量验收记录",
+          "原表编号栏": "□□-□□-00-000(0)",
+          "PDF物理页码": "15–16",
+          "规范印刷页码": "10–11",
+          "表格类型": "工程验收记录表格",
+          "是否跨页": "是",
+          "是否存在续表": "是，未另标题",
+          "复杂程度": "高",
+          "是否制作Excel": "是",
+          "判断依据": "分项汇总、验收结论、五方签名及表注",
+          "文件": "5.0.7.xlsx"
+        }
+      },
+      "confirmation": "unreviewed"
+    },
+    {
+      "id": "ref-ffca37fbfd3ec8296463950a",
+      "tableNumber": "5.0.8-1",
+      "title": "单位工程质量竣工验收记录",
+      "fillingCode": "000002",
+      "category": "engineering_record",
+      "shouldCreateTemplate": "yes",
+      "continuationType": "none",
+      "titlePage": 16,
+      "physicalPages": [
+        16
+      ],
+      "printedPages": [
+        "11"
+      ],
+      "fragments": [
+        {
+          "id": "1192-p16-f1",
+          "physicalPage": 16,
+          "historicalIndex": 1,
+          "boundingBox": [
+            83.22635294117647,
+            257.50999999999993,
+            509.3376470588235,
+            743.235
+          ],
+          "printedPage": "11"
+        }
+      ],
+      "history": {
+        "row": 7,
+        "basis": "综合验收结论、五方公章及授权表注",
+        "raw": {
+          "表格编号": "表5.0.8-1",
+          "表格名称": "单位工程质量竣工验收记录",
+          "原表编号栏": "000002",
+          "PDF物理页码": "16",
+          "规范印刷页码": "11",
+          "表格类型": "工程验收记录表格",
+          "是否跨页": "否",
+          "是否存在续表": "否",
+          "复杂程度": "高",
+          "是否制作Excel": "是",
+          "判断依据": "综合验收结论、五方公章及授权表注",
+          "文件": "5.0.8-1.xlsx"
+        }
+      },
+      "confirmation": "unreviewed"
+    },
+    {
+      "id": "ref-47c5677bf5f60abe759122a3",
+      "tableNumber": "5.0.8-2",
+      "title": "单位工程质量控制资料核查记录",
+      "fillingCode": "000003",
+      "category": "engineering_record",
+      "shouldCreateTemplate": "yes",
+      "continuationType": "titled",
+      "titlePage": 17,
+      "physicalPages": [
+        17,
+        18,
+        19
+      ],
+      "printedPages": [
+        "12",
+        "13",
+        "14"
+      ],
+      "fragments": [
+        {
+          "id": "1192-p17-f0",
+          "physicalPage": 17,
+          "historicalIndex": 0,
+          "boundingBox": [
+            83.20971428571428,
+            117.57999999999988,
+            509.3541071428572,
+            631.024
+          ],
+          "printedPage": "12"
+        },
+        {
+          "id": "1192-p18-f0",
+          "physicalPage": 18,
+          "historicalIndex": 0,
+          "boundingBox": [
+            90.76457142857143,
+            88.41999999999992,
+            501.79928571428576,
+            764.484
+          ],
+          "printedPage": "13"
+        },
+        {
+          "id": "1192-p19-f0",
+          "physicalPage": 19,
+          "historicalIndex": 0,
+          "boundingBox": [
+            90.7688275862069,
+            86.37999999999995,
+            501.79489655172415,
+            643.42
+          ],
+          "printedPage": "14"
+        }
+      ],
+      "history": {
+        "row": 8,
+        "basis": "资料份数、核查意见、核查人和结论",
+        "raw": {
+          "表格编号": "表5.0.8-2",
+          "表格名称": "单位工程质量控制资料核查记录",
+          "原表编号栏": "000003",
+          "PDF物理页码": "17–19",
+          "规范印刷页码": "12–14",
+          "表格类型": "工程检查记录表格",
+          "是否跨页": "是",
+          "是否存在续表": "是，明示续表",
+          "复杂程度": "高",
+          "是否制作Excel": "是",
+          "判断依据": "资料份数、核查意见、核查人和结论",
+          "文件": "5.0.8-2.xlsx"
+        }
+      },
+      "confirmation": "unreviewed"
+    },
+    {
+      "id": "ref-9d0702eaf98f322fcf21f923",
+      "tableNumber": "5.0.8-3",
+      "title": "单位工程安全和功能检验资料核查及主要功能抽查记录",
+      "fillingCode": "000004",
+      "category": "engineering_record",
+      "shouldCreateTemplate": "yes",
+      "continuationType": "untitled",
+      "titlePage": 20,
+      "physicalPages": [
+        20,
+        21
+      ],
+      "printedPages": [
+        "15",
+        "16"
+      ],
+      "fragments": [
+        {
+          "id": "1192-p20-f0",
+          "physicalPage": 20,
+          "historicalIndex": 0,
+          "boundingBox": [
+            83.202,
+            109.77999999999993,
+            509.36187500000005,
+            758.3599999999999
+          ],
+          "printedPage": "15"
+        },
+        {
+          "id": "1192-p21-f0",
+          "physicalPage": 21,
+          "historicalIndex": 0,
+          "boundingBox": [
+            83.23542857142857,
+            72.77311111111104,
+            509.3283571428572,
+            342.4099999999999
+          ],
+          "printedPage": "16"
+        }
+      ],
+      "history": {
+        "row": 9,
+        "basis": "核查与抽查、责任人签字及日期",
+        "raw": {
+          "表格编号": "表5.0.8-3",
+          "表格名称": "单位工程安全和功能检验资料核查及主要功能抽查记录",
+          "原表编号栏": "000004",
+          "PDF物理页码": "20–21",
+          "规范印刷页码": "15–16",
+          "表格类型": "工程检查记录表格",
+          "是否跨页": "是",
+          "是否存在续表": "是，未另标题",
+          "复杂程度": "高",
+          "是否制作Excel": "是",
+          "判断依据": "核查与抽查、责任人签字及日期",
+          "文件": "5.0.8-3.xlsx"
+        }
+      },
+      "confirmation": "unreviewed"
+    },
+    {
+      "id": "ref-99cc43db0bfb6fd900994023",
+      "tableNumber": "5.0.8-4",
+      "title": "单位工程观感质量检查记录",
+      "fillingCode": "000005",
+      "category": "engineering_record",
+      "shouldCreateTemplate": "yes",
+      "continuationType": "untitled",
+      "titlePage": 21,
+      "physicalPages": [
+        21,
+        22
+      ],
+      "printedPages": [
+        "16",
+        "17"
+      ],
+      "fragments": [
+        {
+          "id": "1192-p21-f1",
+          "physicalPage": 21,
+          "historicalIndex": 1,
+          "boundingBox": [
+            90.7716923076923,
+            388.81899999999996,
+            501.79211538461544,
+            759.7885714285713
+          ],
+          "printedPage": "16"
+        },
+        {
+          "id": "1192-p22-f0",
+          "physicalPage": 22,
+          "historicalIndex": 0,
+          "boundingBox": [
+            90.77828571428572,
+            72.78828571428565,
+            501.7855714285715,
+            426.54999999999995
+          ],
+          "printedPage": "17"
+        }
+      ],
+      "history": {
+        "row": 10,
+        "basis": "抽查点数、质量评价与结论",
+        "raw": {
+          "表格编号": "表5.0.8-4",
+          "表格名称": "单位工程观感质量检查记录",
+          "原表编号栏": "000005",
+          "PDF物理页码": "21–22",
+          "规范印刷页码": "16–17",
+          "表格类型": "工程检查记录表格",
+          "是否跨页": "是",
+          "是否存在续表": "是，未另标题",
+          "复杂程度": "高",
+          "是否制作Excel": "是",
+          "判断依据": "抽查点数、质量评价与结论",
+          "文件": "5.0.8-4.xlsx"
+        }
+      },
+      "confirmation": "unreviewed"
+    },
+    {
+      "id": "ref-62feb0e4e7e33cc95f94ad0d",
+      "tableNumber": "5.0.9-1",
+      "title": "技术复核记录",
+      "fillingCode": "□□-□□-□□-技术复核□□",
+      "category": "engineering_record",
+      "shouldCreateTemplate": "yes",
+      "continuationType": "none",
+      "titlePage": 23,
+      "physicalPages": [
+        23
+      ],
+      "printedPages": [
+        "18"
+      ],
+      "fragments": [
+        {
+          "id": "1192-p23-f0",
+          "physicalPage": 23,
+          "historicalIndex": 0,
+          "boundingBox": [
+            83.19965217391304,
+            150.8899999999999,
+            509.364347826087,
+            615.01
+          ],
+          "printedPage": "18"
+        }
+      ],
+      "history": {
+        "row": 11,
+        "basis": "自复记录、复核意见及责任人",
+        "raw": {
+          "表格编号": "表5.0.9-1",
+          "表格名称": "技术复核记录",
+          "原表编号栏": "□□-□□-□□-技术复核□□",
+          "PDF物理页码": "23",
+          "规范印刷页码": "18",
+          "表格类型": "工程检查记录表格",
+          "是否跨页": "否",
+          "是否存在续表": "否",
+          "复杂程度": "中",
+          "是否制作Excel": "是",
+          "判断依据": "自复记录、复核意见及责任人",
+          "文件": "5.0.9-1.xlsx"
+        }
+      },
+      "confirmation": "unreviewed"
+    },
+    {
+      "id": "ref-b5e00b6f7d4ae83128e60906",
+      "tableNumber": "5.0.9-2",
+      "title": "隐蔽工程验收记录表",
+      "fillingCode": "□□-□□-□□-隐□□",
+      "category": "engineering_record",
+      "shouldCreateTemplate": "yes",
+      "continuationType": "none",
+      "titlePage": 24,
+      "physicalPages": [
+        24
+      ],
+      "printedPages": [
+        "19"
+      ],
+      "fragments": [
+        {
+          "id": "1192-p24-f0",
+          "physicalPage": 24,
+          "historicalIndex": 0,
+          "boundingBox": [
+            83.20581818181817,
+            104.01999999999994,
+            509.3578787878788,
+            593.4999925
+          ],
+          "printedPage": "19"
+        }
+      ],
+      "history": {
+        "row": 12,
+        "basis": "隐蔽部位、质量要求、图像编号与验收结论",
+        "raw": {
+          "表格编号": "表5.0.9-2",
+          "表格名称": "隐蔽工程验收记录表",
+          "原表编号栏": "□□-□□-□□-隐□□",
+          "PDF物理页码": "24",
+          "规范印刷页码": "19",
+          "表格类型": "工程验收记录表格",
+          "是否跨页": "否",
+          "是否存在续表": "否",
+          "复杂程度": "中",
+          "是否制作Excel": "是",
+          "判断依据": "隐蔽部位、质量要求、图像编号与验收结论",
+          "文件": "5.0.9-2.xlsx"
+        }
+      },
+      "confirmation": "unreviewed"
+    },
+    {
+      "id": "ref-ff5fb82074f58b41d591dce1",
+      "tableNumber": "5.0.9-3",
+      "title": "隐蔽工程图像资料粘贴表",
+      "fillingCode": "□□-□□-□□-图□□",
+      "category": "engineering_record",
+      "shouldCreateTemplate": "yes",
+      "continuationType": "none",
+      "titlePage": 25,
+      "physicalPages": [
+        25
+      ],
+      "printedPages": [
+        "20"
+      ],
+      "fragments": [
+        {
+          "id": "1192-p25-f0",
+          "physicalPage": 25,
+          "historicalIndex": 0,
+          "boundingBox": [
+            83.2218947368421,
+            103.86333333333327,
+            509.3421052631579,
+            571.8999925
+          ],
+          "printedPage": "20"
+        }
+      ],
+      "history": {
+        "row": 13,
+        "basis": "两处图像粘贴和图名栏、责任人签字",
+        "raw": {
+          "表格编号": "表5.0.9-3",
+          "表格名称": "隐蔽工程图像资料粘贴表",
+          "原表编号栏": "□□-□□-□□-图□□",
+          "PDF物理页码": "25",
+          "规范印刷页码": "20",
+          "表格类型": "工程资料填写表格",
+          "是否跨页": "否",
+          "是否存在续表": "否",
+          "复杂程度": "高",
+          "是否制作Excel": "是",
+          "判断依据": "两处图像粘贴和图名栏、责任人签字",
+          "文件": "5.0.9-3.xlsx"
+        }
+      },
+      "confirmation": "unreviewed"
+    },
+    {
+      "id": "ref-609896720096bbc961db4dec",
+      "tableNumber": "5.0.10",
+      "title": "附件表",
+      "fillingCode": "□□-□□-□□-附□□",
+      "category": "engineering_record",
+      "shouldCreateTemplate": "yes",
+      "continuationType": "untitled",
+      "titlePage": 25,
+      "physicalPages": [
+        25,
+        26
+      ],
+      "printedPages": [
+        "20",
+        "21"
+      ],
+      "fragments": [
+        {
+          "id": "1192-p25-f1",
+          "physicalPage": 25,
+          "historicalIndex": 1,
+          "boundingBox": [
+            83.2218947368421,
+            643.4999999999999,
+            509.3421052631579,
+            764.520015
+          ],
+          "printedPage": "20"
+        },
+        {
+          "id": "1192-p26-f0",
+          "physicalPage": 26,
+          "historicalIndex": 0,
+          "boundingBox": [
+            83.184,
+            72.59899999999993,
+            509.38,
+            361.85000375
+          ],
+          "printedPage": "21"
+        }
+      ],
+      "history": {
+        "row": 14,
+        "basis": "追溯编号、事项说明、检查及验收签字",
+        "raw": {
+          "表格编号": "表5.0.10",
+          "表格名称": "附件表",
+          "原表编号栏": "□□-□□-□□-附□□",
+          "PDF物理页码": "25–26",
+          "规范印刷页码": "20–21",
+          "表格类型": "附件表格",
+          "是否跨页": "是",
+          "是否存在续表": "是，未另标题",
+          "复杂程度": "高",
+          "是否制作Excel": "是",
+          "判断依据": "追溯编号、事项说明、检查及验收签字",
+          "文件": "5.0.10.xlsx"
+        }
+      },
+      "confirmation": "unreviewed"
+    },
+    {
+      "id": "ref-65e76eb95d39a819e9f574cf",
+      "tableNumber": "A",
+      "title": "建筑工程的分部工程",
+      "fillingCode": null,
+      "category": "classification",
+      "shouldCreateTemplate": "no",
+      "continuationType": "untitled",
+      "titlePage": 28,
+      "physicalPages": [
+        28,
+        29,
+        30,
+        31,
+        32,
+        33
+      ],
+      "printedPages": [
+        "23",
+        "24",
+        "25",
+        "26",
+        "27",
+        "28"
+      ],
+      "fragments": [
+        {
+          "id": "1192-p28-f0",
+          "physicalPage": 28,
+          "historicalIndex": 0,
+          "boundingBox": [
+            90.744,
+            126.86000000000001,
+            501.81998999999996,
+            759.00001
+          ],
+          "printedPage": "23"
+        },
+        {
+          "id": "1192-p29-f0",
+          "physicalPage": 29,
+          "historicalIndex": 0,
+          "boundingBox": [
+            90.74400000000001,
+            72.24000000000001,
+            501.81998999999996,
+            755.6400099999998
+          ],
+          "printedPage": "24"
+        },
+        {
+          "id": "1192-p30-f0",
+          "physicalPage": 30,
+          "historicalIndex": 0,
+          "boundingBox": [
+            90.744,
+            72.24000000000001,
+            501.81998999999996,
+            766.3200099999999
+          ],
+          "printedPage": "25"
+        },
+        {
+          "id": "1192-p31-f0",
+          "physicalPage": 31,
+          "historicalIndex": 0,
+          "boundingBox": [
+            90.74400000000001,
+            72.24000000000001,
+            501.81998999999996,
+            765.7199800000001
+          ],
+          "printedPage": "26"
+        },
+        {
+          "id": "1192-p32-f0",
+          "physicalPage": 32,
+          "historicalIndex": 0,
+          "boundingBox": [
+            90.74400000000001,
+            72.24000000000001,
+            501.81998999999996,
+            752.6400099999998
+          ],
+          "printedPage": "27"
+        },
+        {
+          "id": "1192-p33-f0",
+          "physicalPage": 33,
+          "historicalIndex": 0,
+          "boundingBox": [
+            90.744,
+            72.24000000000001,
+            501.81998999999996,
+            563.49998
+          ],
+          "printedPage": "28"
+        }
+      ],
+      "history": {
+        "row": 15,
+        "basis": "附录A分部、子分部、分项名称和代码，后页沿用列结构",
+        "raw": {
+          "表格编号": "表A",
+          "表格名称": "建筑工程的分部工程",
+          "原表编号栏": "",
+          "PDF物理页码": "28–33",
+          "规范印刷页码": "23–28",
+          "表格类型": "分类对照表格",
+          "是否跨页": "是",
+          "是否存在续表": "是，未另标题",
+          "复杂程度": "高",
+          "是否制作Excel": "否",
+          "判断依据": "附录A分部、子分部、分项名称和代码，后页沿用列结构",
+          "文件": ""
+        }
+      },
+      "confirmation": "unreviewed"
+    },
+    {
+      "id": "ref-f21fb6622e6304ca109f5e98",
+      "tableNumber": "B",
+      "title": "室外工程的划分",
+      "fillingCode": null,
+      "category": "classification",
+      "shouldCreateTemplate": "no",
+      "continuationType": "none",
+      "titlePage": 34,
+      "physicalPages": [
+        34
+      ],
+      "printedPages": [
+        "29"
+      ],
+      "fragments": [
+        {
+          "id": "1192-p34-f0",
+          "physicalPage": 34,
+          "historicalIndex": 0,
+          "boundingBox": [
+            90.744,
+            134.65999499999998,
+            501.81998999999996,
+            230.77999999999997
+          ],
+          "printedPage": "29"
+        }
+      ],
+      "history": {
+        "row": 16,
+        "basis": "附录B室外工程各层级划分，无填写栏",
+        "raw": {
+          "表格编号": "表B",
+          "表格名称": "室外工程的划分",
+          "原表编号栏": "",
+          "PDF物理页码": "34",
+          "规范印刷页码": "29",
+          "表格类型": "分类对照表格",
+          "是否跨页": "否",
+          "是否存在续表": "否",
+          "复杂程度": "低",
+          "是否制作Excel": "否",
+          "判断依据": "附录B室外工程各层级划分，无填写栏",
+          "文件": ""
+        }
+      },
+      "confirmation": "unreviewed"
+    },
+    {
+      "id": "ref-fc7a03342960ae4d338e8d72",
+      "tableNumber": "C.0.1-1",
+      "title": "一般项目正常检验一次抽样",
+      "fillingCode": null,
+      "category": "parameter_standard",
+      "shouldCreateTemplate": "no",
+      "continuationType": "none",
+      "titlePage": 35,
+      "physicalPages": [
+        35
+      ],
+      "printedPages": [
+        "30"
+      ],
+      "fragments": [
+        {
+          "id": "1192-p35-f0",
+          "physicalPage": 35,
+          "historicalIndex": 0,
+          "boundingBox": [
+            83.184,
+            228.27892307692306,
+            509.37998999999996,
+            322.8315338461538
+          ],
+          "printedPage": "30"
+        }
+      ],
+      "history": {
+        "row": 17,
+        "basis": "附录C一次抽样判定数查表",
+        "raw": {
+          "表格编号": "表C.0.1-1",
+          "表格名称": "一般项目正常检验一次抽样",
+          "原表编号栏": "",
+          "PDF物理页码": "35",
+          "规范印刷页码": "30",
+          "表格类型": "参数对照表格",
+          "是否跨页": "否",
+          "是否存在续表": "否",
+          "复杂程度": "低",
+          "是否制作Excel": "否",
+          "判断依据": "附录C一次抽样判定数查表",
+          "文件": ""
+        }
+      },
+      "confirmation": "unreviewed"
+    },
+    {
+      "id": "ref-f1f8975dba95d1aacb435fe3",
+      "tableNumber": "C.0.1-2",
+      "title": "一般项目正常检验二次抽样判定",
+      "fillingCode": null,
+      "category": "parameter_standard",
+      "shouldCreateTemplate": "no",
+      "continuationType": "none",
+      "titlePage": 35,
+      "physicalPages": [
+        35
+      ],
+      "printedPages": [
+        "30"
+      ],
+      "fragments": [
+        {
+          "id": "1192-p35-f1",
+          "physicalPage": 35,
+          "historicalIndex": 1,
+          "boundingBox": [
+            83.184,
+            346.74411294117647,
+            509.37998999999996,
+            505.2558917647059
+          ],
+          "printedPage": "30"
+        }
+      ],
+      "history": {
+        "row": 18,
+        "basis": "附录C二次抽样判定数及表注",
+        "raw": {
+          "表格编号": "表C.0.1-2",
+          "表格名称": "一般项目正常检验二次抽样判定",
+          "原表编号栏": "",
+          "PDF物理页码": "35",
+          "规范印刷页码": "30",
+          "表格类型": "参数对照表格",
+          "是否跨页": "否",
+          "是否存在续表": "否",
+          "复杂程度": "中",
+          "是否制作Excel": "否",
+          "判断依据": "附录C二次抽样判定数及表注",
+          "文件": ""
+        }
+      },
+      "confirmation": "unreviewed"
+    }
+  ],
+  "discrepancies": []
+}

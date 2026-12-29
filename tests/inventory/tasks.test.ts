@@ -91,6 +91,8 @@ test("跨批次明确续表，去重片段与引文，同号独立表保留", as
   assert.equal(second.tableNumber, "R7");
   assert.deepEqual(first.physicalPages, [1, 2]);
   assert.deepEqual(second.physicalPages, [4]);
+  assert.equal(first.continuationType, "untitled");
+  assert.equal(second.continuationType, "none");
   assert.ok(view.reviews.some((r: { reasonCode: string }) => r.reasonCode === "task_number_conflict"));
   const duplicated = view.inventory.fragments.find((f: { candidateId: string }) => f.candidateId === "p1-t0");
   assert.equal(duplicated.draftArtifactIds.length, 2);
@@ -159,6 +161,7 @@ test("保留边界正反证及跨批次语义冲突", async t => {
   assert.equal(task.status, "completed");
   const out = tasks.output(task.taskId)!;
   assert.equal(out.inventory.tables.length, 2);
+  assert.ok(out.inventory.tables.every((t: { continuationType: string }) => t.continuationType === "none"));
   const relation = out.inventory.relations[0];
   assert.equal(relation.outcome, "unresolved");
   assert.ok(relation.proposals[0].support && relation.proposals[0].against);

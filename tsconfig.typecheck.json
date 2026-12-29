@@ -15,5 +15,5 @@
       "@edagent/pi-adapter": ["./packages/pi-adapter/src/index.ts"]
     }
   },
-  "include": ["apps/*/src/**/*.ts", "packages/*/src/**/*.ts", "tests/**/*.ts"]
+  "include": ["apps/*/src/**/*.ts", "packages/*/src/**/*.ts", "tests/**/*.ts", "benchmarks/inventory/src/**/*.ts"]
 }

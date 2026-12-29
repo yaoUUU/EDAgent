@@ -37,6 +37,12 @@ Template Agent 现有 11 个工具和 1 项授权 Skill。[P0.7.3.3 全量规范
 
 将允许处理的普通文件放进 `workspace/input/`，也可用 `EDAGENT_WORKSPACE_DIR` 指定独立工作空间。用 `/tools` 查看工具，任务写入 `workspace/tasks/`，解析产物和编目草稿分目录写入 `workspace/artifacts/`。模型能看到文件名、元数据和检查或扫描摘要。查页时，模型可以收到所选范围的结果。使用外部模型前请确认有权发送相应内容和成功问答历史。`/reset` 撤销引用，本地文件保留。
 
+## 编目评估与待制模清单
+
+[P0.7.4 编目评估](docs/p0.7.4-inventory-benchmark.md)提供独立离线评估入口和两份已封存的历史参考集。评估结果包括逐表对照、未决和失败项、原稿证据校验、运行用量及待制模清单。
+
+用 `pnpm inventory:benchmark --help` 查看如何评分已有任务结果或局部草稿。用 `pnpm test:inventory:benchmark` 运行评估专项测试。按阶段文档显式执行 `pnpm inventory:benchmark:live` 可复现固定抽样。此命令会向配置的百炼服务发送原稿取证内容并可能计费。
+
 ## 环境要求
 
 | 工具 | 要求 |
