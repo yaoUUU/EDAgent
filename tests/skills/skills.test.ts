@@ -16,7 +16,7 @@ import { workspace } from "../fixtures/workspace.js";
 const name = "engineering-form-inventory";
 const source = fs.readFileSync(new URL(`../../../apps/template-agent/skills/${name}/SKILL.md`, import.meta.url));
 const [, metadata, body] = source.toString().split(/^---\r?$/m);
-const instructions = body.trim();
+const [instructions, batchInstructions] = body.split("<!-- inventory-batch -->", 2).map(text => text.trim());
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 const info = { ...JSON.parse(metadata), sourceHash: createHash("sha256").update(source).digest("hex") };
 const context = () => ({ runId: randomUUID(), sessionId: randomUUID(), toolCallId: randomUUID(),
@@ -41,6 +41,8 @@ test("authorized metadata is immutable, bounded and separate from prompt instruc
   assert.match(skills[0].version, /^\d+\.\d+\.\d+$/);
   assert.ok(systemPrompt.includes(name) && systemPrompt.includes(info.description));
   assert.ok(!systemPrompt.includes(instructions));
+  assert.ok(batchInstructions.length > 0 && batchInstructions.length < instructions.length && !systemPrompt.includes(batchInstructions));
+  assert.doesNotMatch(batchInstructions, /forms\.py|EDAgent-Lab|1192|1197|p154-t0|c73/);
   for (const tool of ["scan_pdf", "get_pdf_page", "extract_pdf_grid", "get_pdf_grid", "submit_inventory_draft"]) {
     assert.ok(instructions.includes(tool) && skills[0].requiredTools.includes(tool));
   }

@@ -47,7 +47,7 @@ function readSource(name: string) {
   } finally { fs.closeSync(fd); }
 }
 
-function readSkill(name: string): { info: SkillInfo; instructions: string } {
+function readSkill(name: string): { info: SkillInfo; instructions: string; batchInstructions?: string } {
   const bytes = readSource(name);
   const text = new TextDecoder("utf8", { fatal: true }).decode(bytes);
   const match = /^---\r?\n([\s\S]+?)\r?\n---\r?\n([\s\S]+)$/.exec(text);
@@ -62,7 +62,8 @@ function readSkill(name: string): { info: SkillInfo; instructions: string } {
       !requiredTools.every(tool => typeof tool === "string" && /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(tool))) throw invalid();
   const sourceHash = createHash("sha256").update(bytes).digest("hex");
   const info = Object.freeze({ name, description, version, requiredTools: Object.freeze(requiredTools), sourceHash });
-  return { info, instructions: match[2].trim() };
+  const [instructions, batchInstructions] = match[2].split(/\r?\n<!-- inventory-batch -->\r?\n/u, 2);
+  return { info, instructions: instructions.trim(), batchInstructions: batchInstructions?.trim() };
 }
 
 export function readSkills(names: readonly string[]): readonly SkillInfo[] {
@@ -76,6 +77,14 @@ export const skills: readonly SkillInfo[] = (() => {
   try { return readSkills(authorized); }
   catch { return Object.freeze([]); }
 })();
+
+export function inventorySkill() {
+  const source = readSkill(authorized[0]);
+  const submission = source.instructions.split(/\r?\n## 提交草稿\r?\n/u)[1];
+  if (source.info.sourceHash !== skills[0]?.sourceHash || !source.batchInstructions || !submission)
+    throw new ToolFailure("stale_reference");
+  return { ...source, batchInstructions: source.batchInstructions, submission };
+}
 
 export function registerSkills(registry: ToolRegistry) {
   if (skills.length !== authorized.length) throw invalid();
@@ -121,5 +130,9 @@ export function registerSkills(registry: ToolRegistry) {
         alreadyLoaded: result.ok && result.data.alreadyLoaded === true };
     },
   });
-  return { loaded, clear() { uses.clear(); } };
+  return { loaded, activate(info: SkillInfo, runId: string, sessionId: string) {
+    if (skills.find(skill => skill.name === info.name)?.sourceHash !== info.sourceHash)
+      throw new ToolFailure("stale_reference");
+    uses.set(info.name, { runId, sessionId });
+  }, clear() { uses.clear(); } };
 }

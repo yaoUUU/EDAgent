@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import { ToolFailure, type RequiredTool, type ToolDefinition } from "@edagent/harness";
 import type { SkillInfo } from "../skills/index.js";
 import type { AuthorizedRead } from "../tools/inspect-document.js";
-import { publishInventory, type Artifact } from "../tools/pdf-artifacts.js";
+import { artifactReceipt, publishInventory, type Artifact, type ArtifactReceipt } from "../tools/pdf-artifacts.js";
 import { draftSchema, type BusinessTable, type Proposal } from "./model.js";
 import type { Observations } from "./observations.js";
 import { resolveDraft } from "./validate.js";
@@ -15,6 +15,9 @@ interface Access {
   observations(): Observations;
   allowed(page: number): boolean;
   expectedPages(): readonly number[] | undefined;
+  batchCandidates?(): ReadonlySet<string> | undefined;
+  boundarySources?(): readonly { physicalPage: number; draft: ArtifactReceipt }[] | undefined;
+  published?(receipt: ArtifactReceipt): void;
   parent(): string;
   sanitize(value: string): string;
   authorizedRead: AuthorizedRead;
@@ -113,13 +116,17 @@ export function inventoryTool(access: Access): ToolDefinition {
       const scan = access.scan(proposal.scanArtifactId, sessionId);
       if (!scan) throw new ToolFailure("stale_reference");
       if (proposal.pages.some(p => !access.allowed(p.physicalPage))) throw new ToolFailure("invalid_arguments");
+      const candidateScope = access.batchCandidates?.();
+      const boundarySources = access.boundarySources?.();
       const { inventory, grids, reviews } = await resolveDraft(proposal, scan, access.observations(), access.parent, signal,
-        access.expectedPages());
+        access.expectedPages(), candidateScope);
       const { scope, requestedScope, missingPages, status, schemaVersion, fragments, tables } = inventory;
       const manifest = { scope, requestedScope, missingPages, status, schemaVersion, sourceSha256: scan.sourceSha256, scanArtifactId: scan.artifactId,
         sourceFileId: scan.fileId, skillName: skill.name, skillVersion: skill.version,
+        ...(candidateScope && { candidateScope: [...candidateScope] }),
+        ...(boundarySources?.length && { boundarySources }),
         skillSourceHash: skill.sourceHash, createdAt: new Date().toISOString() };
-      const inventoryArtifactId = await publishInventory(access.parent, scan, signal, { inventory, reviews, manifest },
+      const artifact = await publishInventory(access.parent, scan, signal, { inventory, reviews, manifest },
         fileId => access.authorizedRead(fileId, signal, async (fd, size) => {
           const hash = createHash("sha256");
           const bytes = Buffer.alloc(65536);
@@ -137,6 +144,8 @@ export function inventoryTool(access: Access): ToolDefinition {
           if (access.scan(scan.artifactId, sessionId) !== scan) throw new ToolFailure("stale_reference");
           access.verifySourceIdentity(scan.fileId);
         }, grids, scope);
+      access.published?.(artifactReceipt(artifact));
+      const inventoryArtifactId = artifact.artifactId;
       return { inventoryArtifactId, scope, missingPages, status, tableCount: tables.length, fragmentCount: fragments.length,
         reviewCount: reviews.length, reviewCodes: [...new Set(reviews.map(r => r.reasonCode))],
         tables: tables.map(({ fragmentIds, category, shouldCreateTemplate, decisionStatus }) =>

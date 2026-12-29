@@ -40,14 +40,17 @@ interface RuntimeOptions {
   runTimeoutMs?: number;
   toolTimeoutMs?: number;
   maxToolCalls?: number;
+  maxModelRequests?: number;
+  maxTotalTokens?: number;
   registry?: ToolRegistry;
-  requireTool?: (input: string, sessionId: string) => RequiredTool | undefined;
+  requireTool?: (input: string, sessionId: string, runId: string) => RequiredTool | undefined;
   references?: { context(): string; settle(success: boolean): void; reset(): void };
   sanitize?: (text: string) => string;
 }
 
 const runTimeout: AgentOutcome = { status: "failed", error: { code: "run_timeout", message: "本轮运行超时。" } };
 const limit: AgentOutcome = { status: "failed", error: { code: "tool_limit", message: "已达到本轮工具调用上限。" } };
+const budget: AgentOutcome = { status: "failed", error: { code: "budget_exhausted", message: "已达到本轮模型预算。" } };
 const cancelled: AgentOutcome = {
   status: "cancelled",
   error: { code: "cancelled", message: "已取消本次运行。" },
@@ -123,6 +126,8 @@ export function createAgentRuntime(adapter: AgentAdapter, options: RuntimeOption
       tools: registry.list(), context: options.references?.context(),
       finalToolOutcome: () => finalToolOutcome,
       modelStart() {
+        if (options.maxModelRequests !== undefined && modelRequests >= options.maxModelRequests)
+          controller.abort(budget);
         signal.throwIfAborted();
         modelRequests++;
         if (options.modelTimeoutMs !== undefined)
@@ -137,6 +142,8 @@ export function createAgentRuntime(adapter: AgentAdapter, options: RuntimeOption
           totals[key] = (totals[key] ?? 0) + value;
           coverage[key] = (coverage[key] ?? 0) + 1;
         }
+        if (options.maxTotalTokens !== undefined && (totals.totalTokens ?? 0) >= options.maxTotalTokens)
+          controller.abort(budget);
       },
       toolStart(name, id, args) {
         if (signal.aborted || finalToolOutcome) return;
@@ -193,7 +200,7 @@ export function createAgentRuntime(adapter: AgentAdapter, options: RuntimeOption
     let outcome: AgentOutcome = cancelled;
     try {
       if (!signal.aborted) {
-        required = options.requireTool?.(text, sessionId);
+        required = options.requireTool?.(text, sessionId, runId);
         if (required && !required.allowOtherTools) control.tools = control.tools.filter(t =>
           t.name === required?.name || t.name === required?.prerequisite?.name);
         if (!adapter.tracksRequests) control.modelStart();
@@ -233,7 +240,7 @@ export function createAgentRuntime(adapter: AgentAdapter, options: RuntimeOption
     }
 
     if (signal.aborted) {
-      const reason = [timedOut, runTimeout, limit].find(item => item === signal.reason) ?? cancelled;
+      const reason = [timedOut, runTimeout, limit, budget].find(item => item === signal.reason) ?? cancelled;
       outcome = { ...reason, usage: outcome.usage };
     }
     if (cleanupFailed) outcome = { status: "failed", usage: outcome.usage,

@@ -3,19 +3,21 @@ import type { GridArtifact } from "../tools/pdf-artifacts.js";
 import type { Candidate } from "../tools/pdf-protocol.js";
 
 export type Slice = { start: number; length: number };
-interface PageRead {
+export interface PageRead {
   scan: string;
   page: number;
   candidates: string[];
   text?: Slice;
+  textLength?: number;
 }
-interface GridRead {
+export interface GridRead {
   ref: GridArtifact;
   cells: { id: string; text: Slice }[];
 }
 export interface Observations {
   pages?: PageRead[];
   grids?: GridRead[];
+  verifiedEmptyPages?: number[];
 }
 
 // Keep positions, never a copy of the model context. Use new arrays for session rollback.
@@ -23,6 +25,7 @@ export function observePage(previous: Observations | undefined, result: ToolData
   if (result.mode === "summary") return previous ?? {};
   const read = { scan: String(result.artifactId), page: Number(result.physicalPage),
     candidates: (result.candidateTables as Candidate[] | undefined)?.map(c => c.candidateId) ?? [],
+    textLength: typeof result.textLength === "number" && !result.redacted ? result.textLength : undefined,
     text: typeof result.text === "string" && !result.redacted ?
       { start: Number(result.offset), length: Array.from(result.text).length } : undefined };
   return { ...previous, pages: [read, ...previous?.pages ?? []].slice(0, 64) };

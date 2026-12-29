@@ -9,11 +9,27 @@ EDAgent · Template Agent
 工程表模板智能体
 ```
 
-Template Agent 现有 11 个工具和 1 项授权 Skill。[P0.7.3.2 工程表格编目](docs/p0.7.3.2-inventory.md) 可对选定 PDF 物理页分别提出分类、制模和跨页归属建议。草稿按逻辑表保存题名、表号、填写编号及可回查的分项证据，保留原始片段、反证和未决事项。它沿用 [Pi 原生工具调用](docs/p0.5-tool-calling.md)、[Python Runner](docs/p0.6-python-runner.md)、[扫描查页](docs/p0.7.1-pdf-scan.md)和[网格提取](docs/p0.7.2-pdf-grid.md)。候选片段数不能当作业务表格数。尚未实现全篇自动编目、自动跨页归并、OCR 或 Excel 生成。
+Template Agent 现有 11 个工具和 1 项授权 Skill。[P0.7.3.3 全量规范编目](docs/p0.7.3.3-inventory-tasks.md) 支持整份 PDF 或连续物理页范围的批次规划、执行、断点恢复和编目汇总。批次复用 [P0.7.3.2 Schema V3 草稿](docs/p0.7.3.2-inventory.md) 和现有 [扫描查页](docs/p0.7.1-pdf-scan.md)、[网格提取](docs/p0.7.2-pdf-grid.md) 工具。每批独立通过 Pi Agent Core 判断语义。任务级汇总保留原稿证据、跨批次正反建议、未归属候选和复核事项。
 
 用 `/skills` 查看清单，用 `/skills engineering-form-inventory` 查看版本、摘要和依赖工具。支持工具调用的模型可以响应“请对第一份 PDF 的物理第 1 页做工程表格编目并保存草稿”。提交时明确文件、物理页和保存意图。每份草稿最多 6 页、8 个归属片段。用 `pnpm test:inventory` 在本地跑通合成 PDF 的完整流程。普通 Mock CLI 只返回固定问候。
 
 例如“对第一份 PDF 的物理页 1、2 做工程表格编目并保存局部草稿，逐一核对候选，记录跨页关系和分类、制模依据”。默认每轮 8 次工具调用，多片段可在同一会话分轮取证。用 `pnpm test:inventory:reference` 离线核验 Lab 原稿。显式执行 `pnpm test:live:inventory:reference` 会将选页证据发送到配置的模型服务，并可能收费。验收范围与已知失败见[阶段记录](docs/p0.7.3.2-inventory.md)。
+
+全量编目使用现有 CLI。将 PDF 放入当前工作空间的 `input/` 目录后，执行 `pnpm start`。命令中的页码是从 1 开始的物理页，起止页均包含。省略 `--pages` 即请求全篇。在线 Provider 会收到每批查阅的取证结果，并可能计费。
+
+```text
+/inventory start 工程规范.pdf
+/inventory start 工程规范.pdf --pages 47-48 --batch-pages 1
+/inventory status <任务ID>
+/inventory resume <任务ID>
+/inventory resume <任务ID> --batch batch-2 --tokens 180000
+/inventory show <任务ID>
+/inventory reviews <任务ID>
+```
+
+执行中可用 `/cancel` 保存进度并取消活动批次。任务和汇总位于工作空间 `inventory-tasks/`。`completed` 表示请求范围的机器编目完成，人工复核项可继续待处理。任务专项离线测试为 `pnpm test:inventory:task`，201 页原稿离线验证为 `pnpm test:inventory:task:reference`。普通 CLI Mock 用于接口演示，专项验收使用可读取真实取证工具结果的确定性 Mock。
+
+后续批次可复用已核验的边界页引文与网格引用。需要新的原文、单元格或图元时，Agent 仍可通过原工具补查。
 
 查页支持统计、文字、候选网格或两者。“下一页”和“上一页”沿用最近明确的模式，从新页开头读取。多页查询由模型规划，每次调用均检查用户限定的内容。单页的[读取范围和分页规则](docs/p0.7.1-pdf-scan.md#查页范围和续读)适用于模型主动查页和应用补读。
 

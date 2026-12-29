@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, realpathSync, renameSync, type BigIntStats } from "node:fs";
 import { constants, open, rm, unlink, type FileHandle } from "node:fs/promises";
 import { join, relative } from "node:path";
-import { ToolFailure } from "@edagent/harness";
+import { ToolFailure, type ToolData } from "@edagent/harness";
 import { digest, maxPageBytes, maxStreamBytes, parsePage, type Header } from "./pdf-protocol.js";
 import type { Candidate } from "./pdf-protocol.js";
 import { decodeGrid, type Evidence, type Grid } from "./pdf-grid-protocol.js";
@@ -21,11 +21,19 @@ export interface Published {
   stamps: Map<string, Stamp>;
 }
 export interface Artifact extends Published {
+  publishedFileId?: string;
   parserVersion: string;
   pageCount: number;
   requestedRange: Range;
   pages: string;
   sourceSha256: string;
+}
+
+export const artifactIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+export interface ArtifactReceipt { artifactId: string; manifestSha256: string }
+
+export function artifactReceipt(artifact: Published): ArtifactReceipt {
+  return { artifactId: artifact.artifactId, manifestSha256: artifact.stamps.get("manifest.json")!.sha256 };
 }
 
 const pageName = (n: number) => String(n).padStart(4, "0") + ".json";
@@ -217,7 +225,7 @@ export async function publishInventory(parent: Parent, scan: Artifact, signal: A
     // Check the original path after the asynchronous hash read and handle close.
     verifySourceIdentity();
   });
-  return artifact.artifactId;
+  return artifact;
 }
 
 export async function publishScan(parent: Parent, sessionId: string, signal: AbortSignal,
@@ -287,6 +295,69 @@ async function readVerified(path: string, stamp: Stamp, signal: AbortSignal, kee
   } finally { await close(f); }
 }
 
+function existingStamp(path: string, sha256: string, limit: number): Stamp {
+  const stat = lstatSync(path, { bigint: true });
+  if (!digest(sha256) || stat.size > BigInt(limit)) throw invalid();
+  return { identity: fileStamp(stat), size: Number(stat.size), sha256 };
+}
+
+export async function readArtifactManifest(parent: Parent, receipt: ArtifactReceipt, signal: AbortSignal) {
+  if (!artifactIdPattern.test(receipt.artifactId)) throw invalid();
+  const root = directory(parent());
+  const path = join(parent(), receipt.artifactId);
+  const dir = directory(path);
+  const file = join(path, "manifest.json");
+  const stamp = existingStamp(file, receipt.manifestSha256, 1024 * 1024);
+  const manifest = JSON.parse((await readVerified(file, stamp, signal)).toString("utf8"));
+  directory(parent(), root);
+  directory(path, dir);
+  return { manifest, stamp, path, root, dir };
+}
+
+export async function readArtifactFiles(parent: Parent, receipt: ArtifactReceipt,
+  names: readonly string[], signal: AbortSignal, keep = true) {
+  const { manifest, path, dir, root, stamp } = await readArtifactManifest(parent, receipt, signal);
+  const files: Record<string, Buffer> = {};
+  const stamps = new Map([["manifest.json", stamp]]);
+  for (const name of names) {
+    directory(parent(), root);
+    directory(path, dir);
+    const file = join(path, name);
+    const stamp = existingStamp(file, manifest.fileSha256?.[name], 64 * 1024 * 1024);
+    files[name] = await readVerified(file, stamp, signal, keep);
+    stamps.set(name, stamp);
+  }
+  directory(path, dir);
+  return { manifest, files, stamps, dir, root };
+}
+
+export interface ScanReceipt extends ArtifactReceipt { summarySha256: string }
+
+export async function restoreScan(parent: Parent, receipt: ScanReceipt, source: {
+  name: string; sha256: string; size: number; pageCount: number; range: Range;
+}, fileId: string, sessionId: string, signal: AbortSignal): Promise<Artifact> {
+  const { manifest, path, dir, root, stamp } = await readArtifactManifest(parent, receipt, signal);
+  const { startPage, endPage } = source.range;
+  if (manifest.schemaVersion !== 1 || manifest.algorithmVersion !== "scan-v1" ||
+      manifest.parserName !== "pdfplumber" || manifest.parserVersion !== "0.11.9" ||
+      manifest.sourceSha256 !== source.sha256 || manifest.sourceSizeBytes !== source.size ||
+      manifest.sourceFileName !== source.name || manifest.pageCount !== source.pageCount ||
+      manifest.artifactId !== receipt.artifactId || !artifactIdPattern.test(manifest.sourceFileId) ||
+      manifest.requestedRange?.startPage !== startPage || manifest.requestedRange?.endPage !== endPage)
+    throw invalid();
+  const pagesPath = join(path, "pages");
+  const pages = directory(pagesPath);
+  const stamps = new Map([["manifest.json", stamp],
+    ["summary.json", existingStamp(join(path, "summary.json"), receipt.summarySha256, 1024 * 1024)]]);
+  for (let p = startPage; p <= endPage; p++) {
+    const name = pageName(p);
+    stamps.set(name, existingStamp(join(pagesPath, name), manifest.pageSha256?.[name], maxPageBytes));
+  }
+  return { artifactId: receipt.artifactId, sessionId, fileId, publishedFileId: manifest.sourceFileId,
+    root, dir, pages, stamps, requestedRange: source.range, sourceSha256: source.sha256,
+    parserVersion: manifest.parserVersion, pageCount: source.pageCount };
+}
+
 export interface GridArtifact extends Published {
   scanArtifactId: string;
   physicalPage: number;
@@ -306,7 +377,7 @@ export async function publishGrid(parent: Parent, scan: Artifact, target: Candid
     const source = { ...ids, candidateIndex, gridArtifactId: stage.artifactId, sourceSha256: scan.sourceSha256,
       schemaVersion: 1, parserName: "pdfplumber", parserVersion: "0.11.9", algorithmVersion: "grid-v1" };
     const { rowCount, columnCount, cells, validation } = grid;
-    const summary = { ...source, boundingBox, width: boundingBox[2] - boundingBox[0], height: boundingBox[3] - boundingBox[1],
+    const summary: ToolData = { ...source, boundingBox, width: boundingBox[2] - boundingBox[0], height: boundingBox[3] - boundingBox[1],
       rowCount, columnCount, cellCount: cells.length, emptyCellCount: cells.filter(c => c.isEmpty).length,
       mergedCellCount: cells.filter(c => c.rowSpan > 1 || c.columnSpan > 1).length,
       validationStatus: validation.status, warnings: grid.warnings,
@@ -375,7 +446,7 @@ export async function verifiedPage(parent: Parent, artifact: Artifact, page: num
       if (name === "manifest.json") {
         const meta = JSON.parse(bytes.toString("utf8"));
         if (meta.schemaVersion !== 1 || meta.artifactId !== artifact.artifactId ||
-            meta.sourceFileId !== artifact.fileId || !digest(meta.sourceSha256) ||
+            meta.sourceFileId !== (artifact.publishedFileId ?? artifact.fileId) || !digest(meta.sourceSha256) ||
             meta.sourceSha256 !== artifact.sourceSha256 || meta.parserName !== "pdfplumber" ||
             meta.parserVersion !== "0.11.9" || meta.algorithmVersion !== "scan-v1" ||
             meta.pageSha256[pageName(page)] !== artifact.stamps.get(pageName(page))?.sha256) throw invalid();

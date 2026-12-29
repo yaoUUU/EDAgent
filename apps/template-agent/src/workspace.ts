@@ -2,14 +2,15 @@ import { randomUUID } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { inspectionTool, type AuthorizedRead } from "./tools/inspect-document.js";
 import { registerPdf } from "./tools/pdf.js";
-import { registerSkills } from "./skills/index.js";
+import { registerSkills, type SkillInfo } from "./skills/index.js";
 import { draftDelivery, inventoryTool } from "./inventory/tool.js";
 import { observePage, observeGrid, type Observations } from "./inventory/observations.js";
+import type { BoundaryContext } from "./inventory/task-context.js";
 import type { PageCursor } from "./tools/pdf-page.js";
 import { allowsPage, inventoryPages, pageIntent, pageNumber, type PageIntent } from "./pdf-page-intent.js";
 import { requirePage } from "./pdf-page-query.js";
 import { makeGridCursor, requireGrid, type GridCursor } from "./pdf-grid-query.js";
-import type { Artifact, GridArtifact } from "./tools/pdf-artifacts.js";
+import { artifactReceipt, type Artifact, type ArtifactReceipt, type GridArtifact } from "./tools/pdf-artifacts.js";
 import type { Candidate } from "./tools/pdf-protocol.js";
 import { linkSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { access, constants, lstat, open, opendir, unlink } from "node:fs/promises";
@@ -62,11 +63,15 @@ export function createWorkspace(directory: string, maxTables: number, sanitize: 
   let optionalRead: PageIntent | undefined;
   let scope: number[] | undefined;
   let request: { text: string; write: boolean; listing?: readonly Entry[] } | undefined;
+  let batch: { scan: Artifact; candidates: ReadonlySet<string>; receipt?: ArtifactReceipt;
+    boundarySources: BoundaryContext["sources"] } | undefined;
+  const inventoryGrids = new Map<string, GridArtifact>();
   const inScope = (page: number) => !scope || scope.includes(page);
 
   // Resolve ordinals against the prior listing, or the first list of this turn
   // for requests that do not explicitly refer to a prior listing.
   function allowedSource(id: unknown) {
+    if (batch) return id === batch.scan.fileId;
     if (!scope || !request) return true;
     const { text, listing = [] } = request;
     const file = current.files.find(f => f.fileId === id && f.extension === "pdf");
@@ -105,7 +110,7 @@ export function createWorkspace(directory: string, maxTables: number, sanitize: 
     current = { ...current, selected, artifacts, cursor, candidates, grids, gridCursor };
   }
 
-  function folder(name: "input" | "tasks" | "temp" | "output" | "artifacts") {
+  function folder(name: "input" | "tasks" | "temp" | "output" | "artifacts" | "inventory-tasks") {
     try {
       mkdirSync(root, { recursive: true });
       if (lstatSync(root).isSymbolicLink()) throw new Error();
@@ -329,7 +334,16 @@ export function createWorkspace(directory: string, maxTables: number, sanitize: 
     allowsGrid: (id, page) => current.selected === id && (page === undefined || inScope(page)) && (!optionalRead ||
       (!!optionalRead.extract && !optionalRead.invalid && page !== undefined && optionalRead.page === page)),
     grid: (id, sessionId) => current.grids?.find(g => g.artifactId === id && g.sessionId === sessionId && inScope(g.physicalPage)),
+    cachedGrid(scan, candidateId) {
+      if (!batch) return;
+      if (!batch.candidates.has(candidateId)) throw new ToolFailure("invalid_arguments");
+      const active = current.grids?.find(g => g.scanArtifactId === scan.artifactId && g.candidateId === candidateId);
+      if (active) return active;
+      const ref = inventoryGrids.get(scan.artifactId + "/" + candidateId);
+      return ref && { ...ref, sessionId: scan.sessionId, fileId: scan.fileId };
+    },
     selectGrid(ref, args, result) {
+      if (batch) inventoryGrids.set(ref.scanArtifactId + "/" + ref.candidateId, ref);
       const grids = [ref, ...(current.grids ?? []).filter(g => g !== ref)].slice(0, 8);
       const gridCursor = makeGridCursor(ref.artifactId, current.gridCursor, args, result);
       current = { ...current, grids, gridCursor, observations: observeGrid(current.observations, ref, result) };
@@ -344,6 +358,9 @@ export function createWorkspace(directory: string, maxTables: number, sanitize: 
     observations: () => current.observations ?? {},
     allowed: page => !optionalRead && inScope(page) && (!request || (request.write && !!scope)),
     expectedPages: () => scope,
+    batchCandidates: () => batch?.candidates,
+    boundarySources: () => batch?.boundarySources,
+    published(receipt) { if (batch) batch.receipt = receipt; },
     parent: () => folder("artifacts"), sanitize, authorizedRead, verifySourceIdentity,
   }));
   const skillUse = registerSkills(registry);
@@ -366,7 +383,34 @@ export function createWorkspace(directory: string, maxTables: number, sanitize: 
     }
     return delivery;
   }
-  return { registry, requireTool, references: {
+  return { registry, requireTool, inventoryAccess: {
+    artifacts: () => folder("artifacts"),
+    tasks: () => folder("inventory-tasks"),
+    async authorize(name: string) {
+      if (!/^[^ .][^\\/:\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]*\.pdf$/iu.test(name) || sanitize(name) !== name)
+        throw new ToolFailure("invalid_arguments");
+      const file = await inspect(name, randomUUID()).catch(() => { throw new ToolFailure("stale_reference"); });
+      current = saved = { files: [file], selected: file.fileId };
+      return metadata(file);
+    },
+    scanReceipt(artifactId: string) {
+      const scan = current.artifacts?.find(ref => ref.artifactId === artifactId);
+      if (!scan) throw new ToolFailure("stale_reference");
+      return { ...artifactReceipt(scan), summarySha256: scan.stamps.get("summary.json")!.sha256 };
+    },
+    prepare(scan: Artifact, pages: number[], candidates: string[], skill: SkillInfo, runId: string, boundary: BoundaryContext) {
+      batch = { scan, candidates: new Set(candidates), boundarySources: boundary.sources };
+      scope = pages;
+      const reads = boundary.observations.grids?.map(({ ref, cells }) =>
+        ({ ref: { ...ref, sessionId: scan.sessionId, fileId: scan.fileId }, cells }));
+      saved = current = { files: saved.files, selected: scan.fileId, artifacts: [scan], grids: reads?.map(r => r.ref),
+        observations: { ...boundary.observations, grids: reads } };
+      skillUse.activate(skill, runId, scan.sessionId);
+    },
+    receipt: () => batch?.receipt,
+    finishBatch() { batch = undefined; scope = undefined; skillUse.clear(); },
+    verifySourceIdentity,
+  }, references: {
     context() {
       if (!saved.files.length) return "";
       const cursor = saved.cursor;

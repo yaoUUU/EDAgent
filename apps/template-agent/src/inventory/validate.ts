@@ -19,7 +19,7 @@ function touchesMissingSlot(cell: Cell, grid: Grid) {
 }
 
 export async function resolveDraft(proposal: Proposal, scan: Artifact, reads: Observations,
-  parent: () => string, signal: AbortSignal, expectedPages?: readonly number[]) {
+  parent: () => string, signal: AbortSignal, expectedPages?: readonly number[], batchCandidates?: ReadonlySet<string>) {
   const { sourceSha256, artifactId: scanArtifactId } = scan;
   const scope = proposal.pages.map(p => p.physicalPage).sort((a, b) => a - b);
   if (new Set(scope).size !== scope.length || proposal.tables.flatMap(t => t.fragments).length > 8)
@@ -62,7 +62,15 @@ export async function resolveDraft(proposal: Proposal, scan: Artifact, reads: Ob
     const page = await readPage(parent, scan, physicalPage, signal);
     const seen = pageReads.filter(r => r.page === physicalPage);
     if (!seen.length) throw new ToolFailure("evidence_required");
-    if (fragments.length + page.candidateTableCount > 64) throw new ToolFailure("pdf_limit");
+    if (batchCandidates && page.status === "completed" && !page.candidateTableCount &&
+        !reads.verifiedEmptyPages?.includes(physicalPage)) {
+      const windows = seen.flatMap(read => read.text ? [read.text] : []).sort((a, b) => a.start - b.start);
+      let end = 0;
+      for (const window of windows) if (window.start <= end) end = Math.max(end, window.start + window.length);
+      if (!seen.some(read => read.textLength === end)) throw new ToolFailure("evidence_required");
+    }
+    const candidates = batchCandidates ? page.candidateTables.filter(c => batchCandidates.has(c.candidateId)) : page.candidateTables;
+    if (fragments.length + candidates.length > 64) throw new ToolFailure("pdf_limit");
     const printedPage = proposal.pages.find(p => p.physicalPage === physicalPage)!.printedPage ?? null;
     const entry: InventoryDraft["pages"][number] = {
       physicalPage, printedPage: null, scanStatus: page.status === "failed" ? "failed" : "completed", warnings: page.warnings,
@@ -78,7 +86,7 @@ export async function resolveDraft(proposal: Proposal, scan: Artifact, reads: Ob
       else fieldIssues.push({ field: "printed_page", evidenceId });
     }
     // Account even for candidates the model omitted. No automatic assignment.
-    for (const { candidateId, boundingBox } of page.candidateTables) {
+    for (const { candidateId, boundingBox } of candidates) {
       fragments.push({ fragmentId: candidateId, candidateId, physicalPage, boundingBox, scanArtifactId,
         assignmentStatus: "pending", validationStatus: "unchecked",
         evidenceRefs: [cite({ physicalPage, candidateId, boundingBox, evidenceType: "candidate" })] });

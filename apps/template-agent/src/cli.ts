@@ -1,6 +1,7 @@
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import { describe, identity, type CliAgent } from "./cli-commands.js";
+import { inspectInventory, inventoryCommand, inventoryHelp, taskSummary } from "./cli-inventory.js";
 
 export async function runCli(agent: CliAgent, input: Readable = process.stdin, output: Writable = process.stdout) {
   const { session } = agent;
@@ -12,6 +13,7 @@ export async function runCli(agent: CliAgent, input: Readable = process.stdin, o
   let streamed = false;
   let afterTool = false;
   let skillLoads = 0;
+  let inventory: { cancel: AbortController; done: Promise<void> } | undefined;
   const unsubscribe = session.subscribe(event => {
     if (event.type === "tool.started" || event.type === "tool.completed" ||
         event.type === "tool.failed" || event.type === "tool.cancelled") {
@@ -68,6 +70,8 @@ export async function runCli(agent: CliAgent, input: Readable = process.stdin, o
   async function reset() {
     resetting = true;
     try {
+      inventory?.cancel.abort();
+      await inventory?.done;
       await session.reset();
       skillLoads = 0;
       if (!closing) write(`\n会话已重置。Session: ${session.snapshot().sessionId}\n`);
@@ -78,8 +82,41 @@ export async function runCli(agent: CliAgent, input: Readable = process.stdin, o
   }
 
   function interrupt() {
-    if (running || resetting) session.cancel();
+    if (inventory) inventory.cancel.abort();
+    else if (running || resetting) session.cancel();
     else rl.close();
+  }
+
+  function runInventory(text: string) {
+    const tasks = agent.inventoryTasks!;
+    function report(error: unknown) {
+      if (closing || resetting) return;
+      const code = error instanceof Error && /^[a-z_]+$/.test(error.message) ? error.message : "task_error";
+      write("\n编目任务操作失败 " + code + "\n");
+    }
+    try {
+      if (text === "/inventory") return write("\n" + inventoryHelp + "\n");
+      const { action, target, opts } = inventoryCommand(text);
+      if (action !== "start" && action !== "resume") return write("\n" + inspectInventory(tasks, action, target) + "\n");
+      if (running) return write("\n当前任务正在执行，请等待或输入 /cancel。\n");
+      running = true;
+      const cancel = new AbortController();
+      opts.signal = cancel.signal;
+      opts.onProgress = event => {
+        if (closing || resetting) return;
+        const { taskId, batchId, status, completedBatches, totalBatches } = event;
+        write("\n[编目] " + [taskId, batchId, status, completedBatches + "/" + totalBatches].filter(Boolean).join(" ") + "\n");
+      };
+      const request = action === "start" ? tasks.start(target, opts) : tasks.resume(target, opts);
+      const done = request.then(task => {
+        if (!closing && !resetting) write("\n" + taskSummary(task) + "\n");
+      }, report).finally(() => {
+        inventory = undefined;
+        running = false;
+        prompt();
+      });
+      inventory = { cancel, done };
+    } catch (error) { report(error); }
   }
 
   function line(raw: string) {
@@ -89,7 +126,10 @@ export async function runCli(agent: CliAgent, input: Readable = process.stdin, o
     if (resetting) return write("会话正在重置，请稍后再试。\n");
     if (text === "/reset") return void reset();
     if (text === "/cancel") {
-      write(session.cancel() ? "\n正在取消。\n" : "当前没有可以取消的任务。\n");
+      if (inventory) inventory.cancel.abort();
+      write(inventory || session.cancel() ? "\n正在取消。\n" : "当前没有可以取消的任务。\n");
+    } else if (agent.inventoryTasks && /^\/inventory(?:\s|$)/.test(text)) {
+      runInventory(text);
     } else if (text.startsWith("/")) {
       write("\n" + describe(text, agent, skillLoads) + "\n");
     } else if (text) {
@@ -124,6 +164,8 @@ export async function runCli(agent: CliAgent, input: Readable = process.stdin, o
     rl.off("error", inputError);
     rl.close();
     input.destroy();
+    inventory?.cancel.abort();
+    await inventory?.done;
     await session.dispose();
     unsubscribe();
     write("\n已退出。\n");

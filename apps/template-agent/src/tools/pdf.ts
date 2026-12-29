@@ -24,6 +24,7 @@ interface Access {
   select(fileId: string, artifact?: Artifact, cursor?: PageCursor, candidates?: Candidate[]): void;
   allowsGrid(fileId: string, extractionPage?: number): boolean;
   grid(id: unknown, sessionId: string): GridArtifact | undefined;
+  cachedGrid?(scan: Artifact, candidateId: string): GridArtifact | undefined;
   selectGrid(ref: GridArtifact, query?: ToolData, result?: ToolData): void;
 }
 
@@ -127,6 +128,14 @@ export function registerPdf(registry: ToolRegistry, access: Access) {
       if (page.status !== "completed") throw new ToolFailure("pdf_parse_failed");
       const target = page.candidateTables.find(c => c.candidateId === args.candidateId);
       if (!target) throw new ToolFailure("invalid_arguments");
+      const cached = access.cachedGrid?.(scan, target.candidateId);
+      if (cached) {
+        const { summary } = await readGrid(access.parent, cached, "summary", signal);
+        await access.lookup(fileId);
+        signal.throwIfAborted();
+        access.selectGrid(cached);
+        return summary;
+      }
       const result = await publishGrid(access.parent, scan, target, signal, async fd => {
         const { header, stream } = await parse({ fileId }, signal, fd, { candidate: target, sourceSha256 });
         if (header.sourceSha256 !== sourceSha256) throw new ToolFailure("stale_reference");

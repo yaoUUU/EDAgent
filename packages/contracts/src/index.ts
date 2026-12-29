@@ -28,7 +28,7 @@ export type AgentStatus = "idle" | "running" | "completed" | "failed" | "cancell
 export interface AgentError {
   readonly code: "config_error" | "model_auth_error" | "model_insufficient_balance"
     | "model_rate_limit" | "model_timeout" | "model_unavailable" | "model_network_error"
-    | "model_output_truncated" | "model_error" | "run_timeout" | "tool_limit" | "runtime_error" | ToolError | "busy" | "disposed";
+    | "model_output_truncated" | "model_error" | "run_timeout" | "tool_limit" | "budget_exhausted" | "runtime_error" | ToolError | "busy" | "disposed";
   readonly message: string;
 }
 

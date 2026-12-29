@@ -1,6 +1,6 @@
 import { Agent, type AgentTool, type StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
-import type { AgentAdapter, AgentConfig, AgentError, AgentMessage, AgentUsage } from "@edagent/contracts";
+import type { AgentAdapter, AgentConfig, AgentError, AgentMessage, AgentUsage, ToolResult } from "@edagent/contracts";
 
 export interface PiModelProvider {
   readonly model: Model<Api>;
@@ -60,7 +60,8 @@ function modelError(status?: number, message?: AssistantMessage): AgentError {
   return { code: "model_error", message: "模型未能完成回答。" };
 }
 
-export function createPiAdapter({ systemPrompt }: AgentConfig, provider: PiModelProvider): AgentAdapter {
+export function createPiAdapter({ systemPrompt }: AgentConfig, provider: PiModelProvider,
+  presentToolResult?: (name: string, result: ToolResult) => ToolResult): AgentAdapter {
   const { model, streamFn, createTextFilter } = provider;
   return {
     tracksRequests: true,
@@ -83,7 +84,7 @@ export function createPiAdapter({ systemPrompt }: AgentConfig, provider: PiModel
         ...spec, label: spec.name,
         async execute() {
           const result = await control.execute();
-          const json = JSON.stringify(result);
+          const json = JSON.stringify(presentToolResult?.(spec.name, result) ?? result);
           return { content: [{ type: "text" as const, text: createTextFilter?.()(json, true) ?? json }],
             details: { validated: true }, isError: !result.ok };
         },
