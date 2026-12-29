@@ -12,7 +12,7 @@ export interface SkillInfo {
   readonly sourceHash: string;
 }
 
-const authorized = ["engineering-form-inventory"];
+const authorized = ["engineering-form-inventory", "engineering-template-reconstruction"];
 const root = fileURLToPath(new URL("../../skills/", import.meta.url));
 const maxBytes = 12 * 1024;
 const invalid = () => Object.assign(new Error("已授权的 Skill 缺失、损坏或配置无效。"), { code: "config_error" });

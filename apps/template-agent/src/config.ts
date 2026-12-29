@@ -1,8 +1,10 @@
 import { createAgentRuntime, createAgentSession } from "@edagent/harness";
 import { createBailianProvider, createDeepSeekProvider, createMockModelProvider, createPiAdapter } from "@edagent/pi-adapter";
 import { createWorkspace } from "./workspace.js";
+import { createTemplateService, type TemplateService } from "./template/service.js";
 import { createInventoryTasks } from "./inventory/tasks.js";
 export { createInventoryTasks } from "./inventory/tasks.js";
+export { createTemplateService } from "./template/service.js";
 export { planBatches } from "./inventory/task-model.js";
 export type { InventoryTask } from "./inventory/task-model.js";
 export { createWorkspace } from "./workspace.js";
@@ -22,6 +24,7 @@ interface TemplateAgent {
   modelTimeoutMs: number;
   runtime: ReturnType<typeof createAgentRuntime>;
   inventoryTasks: ReturnType<typeof createInventoryTasks>;
+  templates: TemplateService;
 }
 
 function configError(message: string): never {
@@ -75,14 +78,17 @@ export function createTemplateAgent(mode?: ProviderMode, env: NodeJS.ProcessEnv 
   const directory = env.EDAGENT_WORKSPACE_DIR?.trim() || "workspace";
   const scanTimeoutMs = positive("EDAGENT_PDF_SCAN_TIMEOUT_MS", 180000);
   const toolTimeoutMs = positive("EDAGENT_TOOL_TIMEOUT_MS", 10000);
+  const templates = createTemplateService({ directory, admission: env.EDAGENT_TEMPLATE_ADMISSION?.trim(),
+    executable: env.EDAGENT_PYTHON_EXECUTABLE });
   const workspace = createWorkspace(directory,
     positive("EDAGENT_MAX_TABLES", 100), sanitize, env.EDAGENT_PYTHON_EXECUTABLE,
-    scanTimeoutMs);
+    scanTimeoutMs, templates);
   const adapter = createPiAdapter({ systemPrompt }, source);
   return {
     provider,
     model: source.model.id,
     modelTimeoutMs,
+    templates,
     inventoryTasks: createInventoryTasks({ directory, model: source, sanitize, scanTimeoutMs, toolTimeoutMs,
       modelTimeoutMs, thinking: bailianThinking, executable: env.EDAGENT_PYTHON_EXECUTABLE }),
     runtime: createAgentRuntime(adapter, { modelTimeoutMs, ...workspace, sanitize,
@@ -94,7 +100,7 @@ export function createTemplateAgent(mode?: ProviderMode, env: NodeJS.ProcessEnv 
 }
 
 export function createTemplateSession(mode?: ProviderMode, env: NodeJS.ProcessEnv = process.env):
-  Pick<TemplateAgent, "provider" | "model" | "inventoryTasks"> & { session: ReturnType<typeof createAgentSession> } {
+  Pick<TemplateAgent, "provider" | "model" | "inventoryTasks" | "templates"> & { session: ReturnType<typeof createAgentSession> } {
   function limit(name: string, fallback: number) {
     const raw = env[name]?.trim() ?? String(fallback);
     const n = Number(raw);
@@ -105,9 +111,9 @@ export function createTemplateSession(mode?: ProviderMode, env: NodeJS.ProcessEn
   }
   const maxTurns = limit("EDAGENT_MAX_CONTEXT_TURNS", 20);
   const maxChars = limit("EDAGENT_MAX_CONTEXT_CHARS", 30000);
-  const { provider, model, runtime, inventoryTasks } = createTemplateAgent(mode, env);
+  const { provider, model, runtime, inventoryTasks, templates } = createTemplateAgent(mode, env);
   const session = createAgentSession(runtime, {
     maxTurns, maxChars, sanitize: createSanitizer(env),
   });
-  return { provider, model, session, inventoryTasks };
+  return { provider, model, session, inventoryTasks, templates };
 }

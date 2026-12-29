@@ -9,7 +9,7 @@ EDAgent · Template Agent
 工程表模板智能体
 ```
 
-Template Agent 现有 11 个工具和 1 项授权 Skill。[P0.7.3.3 全量规范编目](docs/p0.7.3.3-inventory-tasks.md) 支持整份 PDF 或连续物理页范围的批次规划、执行、断点恢复和编目汇总。批次复用 [P0.7.3.2 Schema V3 草稿](docs/p0.7.3.2-inventory.md) 和现有 [扫描查页](docs/p0.7.1-pdf-scan.md)、[网格提取](docs/p0.7.2-pdf-grid.md) 工具。每批独立通过 Pi Agent Core 判断语义。任务级汇总保留原稿证据、跨批次正反建议、未归属候选和复核事项。
+Template Agent 现有 13 个工具和 2 项授权 Skill。[P0.7.3.3 全量规范编目](docs/p0.7.3.3-inventory-tasks.md) 支持整份 PDF 或连续物理页范围的批次规划、执行、断点恢复和编目汇总。批次复用 [P0.7.3.2 Schema V3 草稿](docs/p0.7.3.2-inventory.md) 和现有 [扫描查页](docs/p0.7.1-pdf-scan.md)、[网格提取](docs/p0.7.2-pdf-grid.md) 工具。每批独立通过 Pi Agent Core 判断语义。任务级汇总保留原稿证据、跨批次正反建议、未归属候选和复核事项。
 
 用 `/skills` 查看清单，用 `/skills engineering-form-inventory` 查看版本、摘要和依赖工具。支持工具调用的模型可以响应“请对第一份 PDF 的物理第 1 页做工程表格编目并保存草稿”。提交时明确文件、物理页和保存意图。每份草稿最多 6 页、8 个归属片段。用 `pnpm test:inventory` 在本地跑通合成 PDF 的完整流程。普通 Mock CLI 只返回固定问候。
 
@@ -43,6 +43,20 @@ Template Agent 现有 11 个工具和 1 项授权 Skill。[P0.7.3.3 全量规范
 
 用 `pnpm inventory:benchmark --help` 查看如何评分已有任务结果或局部草稿。用 `pnpm test:inventory:benchmark` 运行评估专项测试。按阶段文档显式执行 `pnpm inventory:benchmark:live` 可复现固定抽样。此命令会向配置的百炼服务发送原稿取证内容并可能计费。
 
+## 生成可编辑 Excel 模板
+
+[P0.8.1](docs/p0.8.1-excel-generation.md) 支持选择一张已人工准入的逻辑表，核验其原稿、编目版本和网格证据后生成 Excel。将 `EDAGENT_TEMPLATE_ADMISSION` 指向本地绑定配置，并运行 `pnpm start:mock` 使用离线命令。
+
+```text
+/template list
+/template source <逻辑表ID>
+/template generate <逻辑表ID> [--plan 方案JSON路径]
+/template show <运行ID>
+/template structure <运行ID>
+```
+
+每次运行在工作空间的 `template-runs/<运行ID>/` 下保存 Excel、结构模型、原稿对照及自动校验报告。用 `pnpm test:template` 运行离线专项测试。配置模型的会话也可按需加载 `engineering-template-reconstruction`，读取指定表的证据并提出结构方案。
+
 ## 环境要求
 
 | 工具 | 要求 |
@@ -50,7 +64,7 @@ Template Agent 现有 11 个工具和 1 项授权 Skill。[P0.7.3.3 全量规范
 | Node.js | `>=22.19.0`，与所选 Pi npm 包一致 |
 | pnpm | `12.4.2`，由根 `package.json` 锁定 |
 | Git | 用于版本管理 |
-| Python | CPython 3.11+。文件头检查只用标准库，PDF 打开和扫描需要 pdfplumber 0.11.9。缺少 Python 仍可列文件、读元数据和创建任务 |
+| Python | CPython 3.11+。PDF 打开和扫描需要 pdfplumber 0.11.9，Excel 写出和回读需要 openpyxl 3.1.5。缺少 Python 仍可列文件、读元数据和创建待处理任务 |
 
 在仓库根目录运行 `pnpm install`。仅在没有 `.venv` 时运行 `py -3 -m venv --without-pip .venv`（Windows）或 `python3 -m venv --without-pip .venv`（Linux）。然后运行 `pnpm python:setup`，它会验证项目虚拟环境，按需补装 pip，再联网安装解析依赖。已有 P0.6 环境可直接执行 setup。检查及运行可用 `EDAGENT_PYTHON_EXECUTABLE` 指定其他解释器，setup 只安装到本仓库的 `.venv`。
 

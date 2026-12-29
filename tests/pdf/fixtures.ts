@@ -56,7 +56,9 @@ export function pdf(...pages: PdfPage[]) {
       }
     }
     if (commands) stream += commands + "\n";
-    const font = commands ? "/F 3 0 R /C 4 0 R" : unicode ? "/C 4 0 R" : "/F 3 0 R";
+    const bold = commands?.includes("/B ") ?
+      " /B << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>" : "";
+    const font = commands ? "/F 3 0 R /C 4 0 R" + bold : unicode ? "/C 4 0 R" : "/F 3 0 R";
     objects.push(`<< ${media(origin)} /UserUnit ${unit} /Rotate ${rotate} /Resources << /Font << ${font} >> >> ` +
       `/Contents ${objects.length + 2} 0 R >>`);
     const filter = broken === "flate" ? "/Filter /FlateDecode" : broken ? "/Filter /UnknownFilter" : "";

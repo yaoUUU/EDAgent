@@ -35,8 +35,9 @@ function checkLoad(result: ToolResult, alreadyLoaded = false) {
 }
 
 test("authorized metadata is immutable, bounded and separate from prompt instructions", () => {
-  assert.deepEqual(skills, [info]);
-  assert.deepEqual(readSkills([name]), skills);
+  assert.deepEqual(skills.map(s => s.name), [name, "engineering-template-reconstruction"]);
+  assert.deepEqual(readSkills([name]), [info]);
+  assert.deepEqual(skills[1].requiredTools, ["get_template_source", "generate_excel_template"]);
   assert.ok(Object.isFrozen(skills) && Object.isFrozen(skills[0]) && Object.isFrozen(skills[0].requiredTools));
   assert.match(skills[0].version, /^\d+\.\d+\.\d+$/);
   assert.ok(systemPrompt.includes(name) && systemPrompt.includes(info.description));
@@ -114,7 +115,7 @@ test("workspace uploads, paths, undeclared fields, oversized names and unregiste
 test("load state is local to each registry, session and run and can be revoked", async () => {
   function instance() {
     const registry = new ToolRegistry();
-    for (const tool of skills[0].requiredTools) registry.register({ name: tool, description: "stub",
+    for (const tool of new Set(skills.flatMap(s => s.requiredTools))) registry.register({ name: tool, description: "stub",
       parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
       async execute() { return {}; }, validateResult: () => true });
     return { registry, ...registerSkills(registry) };

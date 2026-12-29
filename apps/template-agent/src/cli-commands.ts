@@ -1,9 +1,11 @@
 import { app, providerLabels, type createTemplateSession } from "./config.js";
 import { skills } from "./skills/index.js";
 import { inventoryHelp } from "./cli-inventory.js";
+import { templateHelp } from "./cli-template.js";
 
 type TemplateSession = ReturnType<typeof createTemplateSession>;
-export type CliAgent = Omit<TemplateSession, "inventoryTasks"> & Partial<Pick<TemplateSession, "inventoryTasks">>;
+export type CliAgent = Omit<TemplateSession, "inventoryTasks" | "templates"> &
+  Partial<Pick<TemplateSession, "inventoryTasks" | "templates">>;
 
 export function identity({ provider, model, session }: CliAgent) {
   return [`${app.project} · ${app.name}`, app.title, "",
@@ -26,7 +28,7 @@ export function describe(command: string, agent: CliAgent, skillLoads: number): 
   switch (command) {
     case "/help":
       return "/tools 工具列表\n/skills [名称] 技能列表或详情\n/help 帮助\n/status 会话状态\n/history 已完成的对话\n/usage 请求与用量\n/reset 取消并新建会话\n/cancel 取消当前请求\n/exit 取消并退出" +
-        (agent.inventoryTasks ? "\n" + inventoryHelp : "");
+        (agent.inventoryTasks ? "\n" + inventoryHelp : "") + (agent.templates ? "\n" + templateHelp : "");
     case "/tools":
       return session.tools?.().map(t => t.name + "  " + t.description).join("\n") || "暂无工具。";
     case "/history":

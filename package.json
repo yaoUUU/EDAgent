@@ -29,6 +29,7 @@
     "test:grid:reference": "pnpm run build:tests && node --env-file-if-exists=.env --import ./tests/dist/fixtures/offline.js --test tests/dist/grid/reference.js",
     "test:live:grid": "pnpm run build:tests && node --env-file-if-exists=.env --test tests/dist/live/grid.live.js",
     "test:skills": "pnpm run build:tests && node --import ./tests/dist/fixtures/offline.js --test \"tests/dist/skills/*.test.js\"",
+    "test:template": "pnpm run build:tests && node --env-file-if-exists=.env --import ./tests/dist/fixtures/offline.js --test \"tests/dist/template/*.test.js\"",
     "test:inventory": "pnpm run build:tests && node --env-file-if-exists=.env --import ./tests/dist/fixtures/offline.js --test \"tests/dist/inventory/*.test.js\"",
     "test:inventory:reference": "pnpm run build:tests && node --env-file-if-exists=.env --import ./tests/dist/fixtures/offline.js --test tests/dist/inventory/reference.js",
     "test:inventory:task": "pnpm run build:tests && node --env-file-if-exists=.env --import ./tests/dist/fixtures/offline.js --test tests/dist/inventory/tasks.test.js",

@@ -31,7 +31,8 @@ try {
     ({ data } = await runner.run("probe", {}));
   }
   if (data.version !== "0.11.9") throw new Error("缺少 pdfplumber==0.11.9 或版本不符，请运行 pnpm python:setup 并核对解释器。");
-  console.log("PDF 依赖检查通过，pdfplumber " + data.version);
+  if (data.xlsxVersion !== "3.1.5") throw new Error("缺少 openpyxl==3.1.5 或版本不符，请运行 pnpm python:setup。");
+  console.log("文档依赖检查通过，pdfplumber " + data.version + "，openpyxl " + data.xlsxVersion);
 } catch (e) {
   console.error(e instanceof PythonError ? e.code + "，请检查项目 .venv 或指定解释器。" :
     e instanceof Error ? e.message : "PDF 依赖检查失败。");

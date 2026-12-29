@@ -2,6 +2,8 @@ import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import { describe, identity, type CliAgent } from "./cli-commands.js";
 import { inspectInventory, inventoryCommand, inventoryHelp, taskSummary } from "./cli-inventory.js";
+import { runTemplate } from "./cli-template.js";
+export { runTemplate } from "./cli-template.js";
 
 export async function runCli(agent: CliAgent, input: Readable = process.stdin, output: Writable = process.stdout) {
   const { session } = agent;
@@ -13,7 +15,7 @@ export async function runCli(agent: CliAgent, input: Readable = process.stdin, o
   let streamed = false;
   let afterTool = false;
   let skillLoads = 0;
-  let inventory: { cancel: AbortController; done: Promise<void> } | undefined;
+  let operation: { cancel: AbortController; done: Promise<void> } | undefined;
   const unsubscribe = session.subscribe(event => {
     if (event.type === "tool.started" || event.type === "tool.completed" ||
         event.type === "tool.failed" || event.type === "tool.cancelled") {
@@ -70,8 +72,8 @@ export async function runCli(agent: CliAgent, input: Readable = process.stdin, o
   async function reset() {
     resetting = true;
     try {
-      inventory?.cancel.abort();
-      await inventory?.done;
+      operation?.cancel.abort();
+      await operation?.done;
       await session.reset();
       skillLoads = 0;
       if (!closing) write(`\n会话已重置。Session: ${session.snapshot().sessionId}\n`);
@@ -82,7 +84,7 @@ export async function runCli(agent: CliAgent, input: Readable = process.stdin, o
   }
 
   function interrupt() {
-    if (inventory) inventory.cancel.abort();
+    if (operation) operation.cancel.abort();
     else if (running || resetting) session.cancel();
     else rl.close();
   }
@@ -111,12 +113,31 @@ export async function runCli(agent: CliAgent, input: Readable = process.stdin, o
       const done = request.then(task => {
         if (!closing && !resetting) write("\n" + taskSummary(task) + "\n");
       }, report).finally(() => {
-        inventory = undefined;
+        operation = undefined;
         running = false;
         prompt();
       });
-      inventory = { cancel, done };
+      operation = { cancel, done };
     } catch (error) { report(error); }
+  }
+
+  function runTemplateCommand(text: string) {
+    if (running) return write("\n当前任务正在执行，请等待或输入 /cancel。\n");
+    running = true;
+    const cancel = new AbortController();
+    const done = runTemplate(agent.templates!, text, cancel.signal).then(message => {
+      if (!closing && !resetting) write("\n" + message + "\n");
+    }, (error: unknown) => {
+      if (!closing && !resetting) {
+        const code = error instanceof Error && /^[a-z_]+$/u.test(error.message) ? error.message : "template_error";
+        write("\n制模操作失败 " + (cancel.signal.aborted ? "cancelled" : code) + "\n");
+      }
+    }).finally(() => {
+      operation = undefined;
+      running = false;
+      prompt();
+    });
+    operation = { cancel, done };
   }
 
   function line(raw: string) {
@@ -126,10 +147,12 @@ export async function runCli(agent: CliAgent, input: Readable = process.stdin, o
     if (resetting) return write("会话正在重置，请稍后再试。\n");
     if (text === "/reset") return void reset();
     if (text === "/cancel") {
-      if (inventory) inventory.cancel.abort();
-      write(inventory || session.cancel() ? "\n正在取消。\n" : "当前没有可以取消的任务。\n");
+      if (operation) operation.cancel.abort();
+      write(operation || session.cancel() ? "\n正在取消。\n" : "当前没有可以取消的任务。\n");
     } else if (agent.inventoryTasks && /^\/inventory(?:\s|$)/.test(text)) {
       runInventory(text);
+    } else if (agent.templates && /^\/template(?:\s|$)/.test(text)) {
+      runTemplateCommand(text);
     } else if (text.startsWith("/")) {
       write("\n" + describe(text, agent, skillLoads) + "\n");
     } else if (text) {
@@ -164,8 +187,8 @@ export async function runCli(agent: CliAgent, input: Readable = process.stdin, o
     rl.off("error", inputError);
     rl.close();
     input.destroy();
-    inventory?.cancel.abort();
-    await inventory?.done;
+    operation?.cancel.abort();
+    await operation?.done;
     await session.dispose();
     unsubscribe();
     write("\n已退出。\n");

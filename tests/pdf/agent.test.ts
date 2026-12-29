@@ -26,7 +26,7 @@ test("CLI /tools lists all Template Agent tools without a model request", async 
   await closed;
   const tools = ["list_workspace_files", "get_document_info", "create_template_task",
     "inspect_document", "inspect_pdf", "scan_pdf", "get_pdf_page", "extract_pdf_grid", "get_pdf_grid",
-    "load_skill", "submit_inventory_draft"];
+    "load_skill", "submit_inventory_draft", "get_template_source", "generate_excel_template"];
   assert.deepEqual(log.match(/^[a-z_]+(?=  )/gm)?.sort(), tools.sort());
   assert.equal(cli.session.snapshot().usage.modelRequests, 0);
 });

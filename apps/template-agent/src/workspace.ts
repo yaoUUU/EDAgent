@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { BigIntStats } from "node:fs";
+import { registerTemplateTools } from "./template/tools.js";
+import type { TemplateService } from "./template/service.js";
 import { inspectionTool, type AuthorizedRead } from "./tools/inspect-document.js";
 import { registerPdf } from "./tools/pdf.js";
 import { registerSkills, type SkillInfo } from "./skills/index.js";
@@ -55,7 +57,7 @@ function fingerprint(stat: BigIntStats) {
 }
 
 export function createWorkspace(directory: string, maxTables: number, sanitize: (text: string) => string,
-  executable = process.env.EDAGENT_PYTHON_EXECUTABLE, scanTimeoutMs = 180000) {
+  executable = process.env.EDAGENT_PYTHON_EXECUTABLE, scanTimeoutMs = 180000, templateService?: TemplateService) {
   const root = resolve(directory);
   const registry = new ToolRegistry();
   let saved: Snapshot = { files: [] };
@@ -363,6 +365,10 @@ export function createWorkspace(directory: string, maxTables: number, sanitize: 
     published(receipt) { if (batch) batch.receipt = receipt; },
     parent: () => folder("artifacts"), sanitize, authorizedRead, verifySourceIdentity,
   }));
+  registerTemplateTools(registry, { service: templateService, sanitize,
+    requested: () => !batch && !scope && !optionalRead ? request?.text : undefined,
+    loaded: (runId, sessionId) => skillUse.loaded("engineering-template-reconstruction", runId, sessionId),
+  });
   const skillUse = registerSkills(registry);
 
   function requireTool(input: string, sessionId: string) {
