@@ -7,6 +7,7 @@ from openpyxl.cell.cell import MergedCell
 from openpyxl.styles import Alignment, Border, Font, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.properties import PageSetupProperties
+from openpyxl.worksheet.pagebreak import Break
 
 ILLEGAL_EXCEL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
 
@@ -18,8 +19,11 @@ def rectangle(cell):
 def workbook_text(cell):
     if cell.get("placeholderText"):
         return cell["placeholderText"]
-    if cell["style"].get("padLeft") and cell["text"]:
-        return "\n".join(" " + line if line else line for line in cell["text"].split("\n"))
+    if cell["style"].get("spacedDate"):
+        return "　".join("".join(cell["text"].split()))
+    padding = cell["style"].get("leadingSpaces", int(cell["style"].get("padLeft", False)))
+    if padding and cell["text"]:
+        return "\n".join(" " * padding + line if line else line for line in cell["text"].split("\n"))
     return cell["text"] or None
 
 
@@ -89,7 +93,7 @@ def write_workbook(model, path):
             cell.font = Font(name=style["fontName"], size=style["fontSize"], bold=style["bold"],
                              color="FF" + style["color"] if style.get("color") else None)
             marker = bool(definition.get("placeholderText"))
-            cell.alignment = Alignment(horizontal=style["align"], vertical="center", wrap_text=style["wrap"],
+            cell.alignment = Alignment(horizontal=style["align"], vertical=style.get("vertical", "center"), wrap_text=style["wrap"],
                                        shrink_to_fit=False if marker else None)
             if marker:
                 cell.number_format = "@"
@@ -100,12 +104,16 @@ def write_workbook(model, path):
         sheet.page_setup.paperSize = sheet.PAPERSIZE_A4
         sheet.page_setup.orientation = sheet.ORIENTATION_PORTRAIT
         sheet.page_setup.fitToWidth = 1
-        sheet.page_setup.fitToHeight = 0
+        sheet.page_setup.fitToHeight = t.get("fitToHeight", 0)
         sheet.page_margins.top = 0.5
         sheet.page_margins.bottom = 0.5
         sheet.page_margins.header = 0.25
         sheet.page_margins.footer = 0.25
-        sheet.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+        manual = "printGroup" in t and not sheet.page_setup.fitToHeight
+        sheet.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=not manual)
+        if manual:
+            sheet.page_setup.scale = max(10, min(100, int(100 * (595 - 108) / sum(t["columnWidthsPt"]))))
+            sheet.row_breaks.append(Break(id=t["printGroup"][0] - 1))
         sheet.print_options.horizontalCentered = True
         with path.open("xb") as out:
             workbook.save(out)
@@ -128,10 +136,14 @@ def verify_workbook(model, path, fragments):
         if workbook.sheetnames != ["工程表模板"] or workbook.chartsheets:
             return ["Unexpected worksheet list"], counts
         sheet = workbook.active
+        manual = "printGroup" in t and not t.get("fitToHeight")
         if (sheet.max_row, sheet.max_column) != (rows, cols) or sheet.protection.sheet:
             errors.append("Worksheet size differs or editing is restricted")
         if sheet.print_area != f"'工程表模板'!$A$1:${get_column_letter(cols)}${rows}" or (
                 str(sheet.page_setup.paperSize) != sheet.PAPERSIZE_A4 or sheet.page_setup.fitToWidth != 1 or
+                sheet.page_setup.fitToHeight != t.get("fitToHeight", 0) or
+                sheet.sheet_properties.pageSetUpPr.fitToPage != (not manual) or
+                [b.id for b in sheet.row_breaks.brk] != ([t["printGroup"][0] - 1] if manual else []) or
                 sheet.page_margins.top != 0.5 or sheet.page_margins.bottom != 0.5):
             errors.append("Print area or paper settings differ")
         actual = {(m.min_row, m.min_col, m.max_row + 1, m.max_col + 1) for m in sheet.merged_cells.ranges}
@@ -168,6 +180,7 @@ def verify_workbook(model, path, fragments):
             style = definition["style"]
             if (cell.font.name != style["fontName"] or cell.font.sz != style["fontSize"] or
                     cell.font.bold != style["bold"] or cell.alignment.horizontal != style["align"] or
+                    cell.alignment.vertical != style.get("vertical", "center") or
                     bool(cell.alignment.wrap_text) != style["wrap"]):
                 errors.append(f"Wrong cell style at {cell.coordinate}")
             expected_color = "FF" + style["color"] if style.get("color") else None
@@ -194,6 +207,7 @@ def verify_workbook(model, path, fragments):
         expected_lines = {(*key, i) for key, (text, _) in fixed_sources.items()
                           for i in range(len(text.split("\n")))}
         mapped = set()
+        slices = {}
         for cell in t["cells"]:
             previous_text = []
             for source in cell["sources"]:
@@ -208,15 +222,31 @@ def verify_workbook(model, path, fragments):
                 if not indices or sorted(set(indices)) != indices or not all(0 <= i < len(lines) for i in indices):
                     errors.append(f"Invalid source text line mapping {key}")
                     continue
-                for i in indices:
-                    if (*key, i) in mapped:
-                        errors.append(f"Source cell line mapped twice {key} line {i}")
-                    mapped.add((*key, i))
-                text = "\n".join(lines[i] for i in indices)
+                if "lineRange" in source:
+                    start, end = source["lineRange"]
+                    i = indices[0]
+                    if len(indices) != 1 or not 0 <= start < end <= len(lines[i]):
+                        errors.append(f"Invalid source text range {key}")
+                        continue
+                    slices.setdefault((*key, i), []).append((start, end))
+                    text = lines[i][start:end].strip()
+                else:
+                    for i in indices:
+                        if (*key, i) in mapped:
+                            errors.append(f"Source cell line mapped twice {key} line {i}")
+                        mapped.add((*key, i))
+                    text = "\n".join(lines[i] for i in indices)
                 if text and (not previous_text or previous_text[-1] != text):
                     previous_text.append(text)
             if any("cellId" in s for s in cell["sources"]) and cell["text"] != "\n".join(previous_text):
                 errors.append("Mapped cell text differs from original grid text")
+        for line_key, intervals in slices.items():
+            length = len(fixed_sources[line_key[:2]][0].split("\n")[line_key[2]])
+            intervals.sort()
+            if (line_key in mapped or intervals[0][0] != 0 or intervals[-1][1] != length
+                    or any(a[1] != b[0] for a, b in zip(intervals, intervals[1:]))):
+                errors.append(f"Incomplete or overlapping source text ranges {line_key}")
+            mapped.add(line_key)
         if mapped != expected_lines or {f["fragmentId"] for f in t["fragments"]} != {
                 f["fragmentId"] for f in fragments}:
             errors.append("Approved fragments or grid cells missing from structure")

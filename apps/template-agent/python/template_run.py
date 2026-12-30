@@ -80,7 +80,8 @@ def comparison(model, pdf_bytes, folder, book_path):
                     wrap = "pre-wrap" if cell.alignment.wrap_text else "pre"
                     output.append(f"<td title='{escape(' · '.join(details))}' class='{colors.get(c['kind'], '')}' "
                                   f"rowspan='{c['rowSpan']}' colspan='{c['columnSpan']}' "
-                                  f"style='text-align:{align};font-weight:{font};font-family:{face},serif;"
+                                  f"style='text-align:{align};vertical-align:{'top' if cell.alignment.vertical == 'top' else 'middle'};"
+                                  f"font-weight:{font};font-family:{face},serif;"
                                   f"font-size:{cell.font.sz}pt;color:{color};white-space:{wrap};{edges}'>"
                                   f"{escape(str(cell.value or ''))}</td>")
                 elif (r, i) not in covered:

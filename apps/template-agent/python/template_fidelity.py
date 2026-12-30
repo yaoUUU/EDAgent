@@ -77,7 +77,7 @@ def glyph_lines(glyphs):
 def split_header(text, glyphs):
     """Find two visual text blocks in one cell with no reliable dividing line."""
     lines = text.split("\n")
-    labels = [i for i, line in enumerate(lines) if compact(line) == "验收项目"]
+    labels = [i for i, line in enumerate(lines) if re.fullmatch(r"验收项目(?:应符合)?", compact(line))]
     if len(lines) != 3 or len(labels) != 1:
         return None
     label, = labels
@@ -92,6 +92,48 @@ def split_header(text, glyphs):
     if right_start - left_end < 4:
         return None
     return left_end, right_start, [([label], groups[label]), (right, [g for i in right for g in groups[i]])]
+
+
+def paired_signoff(text, glyphs, signature):
+    """Require two distinct signers above two dates, all corroborated by source glyphs."""
+    lines = text.split("\n")
+    groups = glyph_lines(glyphs)
+    if (len(lines) != 3 or len(groups) != 3 or not compact(lines[0]).endswith(("结论：", "结论:"))
+            or compact(lines[2]) != "年月日年月日" or len(groups[2]) != 6
+            or any(compact(line) != "".join(g["text"] for g in group)
+                   for line, group in zip(lines, groups, strict=True))):
+        return None
+    _, labels, dates = groups
+    size = median(g["boundingBox"][3] - g["boundingBox"][1] for g in glyphs)
+    if size <= 0:
+        return None
+
+    def gap(group, i):
+        return group[i]["boundingBox"][0] - group[i - 1]["boundingBox"][2]
+
+    cuts = [i for i in range(1, len(labels)) if gap(labels, i) >= size * 2]
+    if len(cuts) != 1 or gap(dates, 3) < size * 2:
+        return None
+    cut, = cuts
+    if (dates[3]["boundingBox"][0] < labels[cut]["boundingBox"][0] - size
+            or dates[0]["boundingBox"][0] < labels[0]["boundingBox"][0] - size):
+        return None
+    if not (max(labels[cut - 1]["boundingBox"][2], dates[2]["boundingBox"][2]) + size
+            < min(labels[cut]["boundingBox"][0], dates[3]["boundingBox"][0])):
+        return None
+    blocks = []
+    for index, split in ((1, cut), (2, 3)):
+        line = lines[index]
+        positions = [i for i, char in enumerate(line) if not char.isspace()]
+        if len(positions) != len(groups[index]):
+            return None
+        offset = positions[split]
+        for start, end, group in ((0, offset, groups[index][:split]), (offset, len(line), groups[index][split:])):
+            value = line[start:end].strip()
+            if index == 1 and not any(m.end() == len(value) for m in signature.finditer(value)):
+                return None
+            blocks.append((index, start, end, group))
+    return size, groups[0], blocks
 
 
 def rgb(glyph):

@@ -48,11 +48,34 @@ function styledPage(title: string) {
   ].join("\n") });
 }
 
-async function fixture(t: TestContext, crossPage = false, separateTitle = false, styled = false) {
+function continuationForm(title: string, ambiguous: boolean, tall: boolean) {
+  const label = (text: string, x: number, y: number) => `BT /C 9 Tf ${x} ${y} Td <${glyph(text)}> Tj ET`;
+  const frame = (ys: number[]) => [
+    ...ys.map(y => `45 ${y} m 405 ${y} l S`),
+    ...[45, 405].map(x => `${x} ${ys[0]} m ${x} ${ys.at(-1)} l S`),
+  ];
+  const edge = ambiguous ? 166 : 158;
+  const top = tall ? [680, 480, 280, 80] : [680, 655, 630];
+  return pdf({ text: title, commands: [
+    ...frame(top), `155 680 m 155 ${top.at(-1)} l S`, label("工程名称", 51, 663),
+    label("施工单位", 51, top.at(-1)! + 6),
+  ].join("\n") }, { commands: [
+    ...frame([690, 665, 625, 601, tall ? 312 : 525]), `${edge} 690 m ${edge} 665 l S`,
+    "260 665 m 260 601 l S", label("验收项目应符合", 61, 640),
+    label("1 设计要求", 160, 651), label("2 规范规定", 160, 629), label("检查记录", 267, 640),
+    label("综合评价", 55, 608), label("结论：", 52, 583),
+    label("质量检查员：", 52, 558), label("监理工程师：", 234, 558),
+    label("年 月 日", 108, 538), label("年 月 日", ambiguous ? 148 : 283, 538),
+  ].join("\n") });
+}
+
+async function fixture(t: TestContext, crossPage = false, separateTitle = false, styled = false,
+  continuation?: "paired" | "ambiguous" | "tall") {
   const w = await workspace(t);
   const pdfPath = join(w.input, w.names[0]);
   const heading = "Table Q1 Inspection Record";
-  const original = styled ? styledPage(heading) :
+  const original = continuation ? continuationForm(heading, continuation === "ambiguous", continuation === "tall") :
+    styled ? styledPage(heading) :
     separateTitle ? pdf({ commands: "BT /F 10 Tf 36 79 Td (" + heading + ") Tj ET" }, page(36, "", true)) :
     pdf(page(36, heading, !crossPage), ...(crossPage ? [page(48, "", true)] : []));
   await writeFile(pdfPath, original);
@@ -207,6 +230,60 @@ test("按 PDF 图元还原可编辑编号标记、同框表头和原字颜色字
   assert.match(await readFile(join(folder, "comparison.html"), "utf8"), /color:#BF0000/);
 });
 
+for (const variant of ["paired", "ambiguous", "tall"] as const) {
+  test(`异位续页空行、左右表头、同格双签署和日期及分组打印 / ${variant}`, async t => {
+    const f = await fixture(t, true, false, false, variant);
+    if (variant === "paired") {
+      const originalRun = PythonRunner.prototype.run;
+      t.mock.method(PythonRunner.prototype, "run", async function (this: PythonRunner, ...args: Parameters<PythonRunner["run"]>) {
+        const response = await originalRun.call(this, ...args);
+        if (args[0] === "generate") {
+          const actual = await checkReopen(args[1], true);
+          assert.match(String(actual.data.errors), /overlapping source text ranges/);
+        }
+        return response;
+      });
+    }
+    const { report } = await f.svc.generate(id);
+    assert.equal(report.status, "passed", JSON.stringify(report.errors));
+    const { table } = (await f.svc.show(report.runId, true)).structure!;
+    const [upper, lower] = table.fragments;
+    const ranges = (row: number) => table.cells.filter(c => c.row === row).map(c => [c.column, c.columnSpan]);
+    const before = ranges(upper.excelRows.at(-1)!);
+    const after = ranges(lower.excelRows[0]);
+    const label = table.cells.find(c => c.text === "验收项目应符合")!;
+    const rules = table.cells.find(c => c.text.includes("设计要求"))!;
+    assert.equal(label.row, rules.row);
+    assert.equal(label.column + label.columnSpan, rules.column);
+    assert.ok(!label.borders.right && !rules.borders.left && !label.style.bold);
+    const signs = table.cells.filter(c => c.role === "signature");
+    const dates = table.cells.filter(c => c.role === "date");
+    if (variant === "ambiguous") {
+      assert.notDeepEqual(after, before);
+      assert.ok(table.reviews.some(r => r.code === "blank_seam_review"));
+      assert.ok(table.reviews.some(r => r.code === "signoff_layout_review"));
+      assert.equal(signs.length, 1);
+      assert.equal(signs[0].containsDate, true);
+      assert.equal(table.printGroup, undefined);
+      return;
+    }
+    assert.deepEqual(after, before);
+    assert.ok(lower.alignedCellColumns);
+    assert.equal(signs.length, 2);
+    assert.equal(dates.length, 2);
+    assert.ok([...signs, ...dates].every(c => c.editable && c.sources[0].lineRange));
+    assert.equal(signs[0].row, signs[1].row);
+    assert.equal(dates[0].row, dates[1].row);
+    assert.equal(signs[0].row + 1, dates[0].row);
+    assert.ok(signs[0].column < signs[1].column && dates[0].column < dates[1].column);
+    assert.equal(signs[0].borders.right, undefined);
+    assert.equal(dates[1].borders.bottom, "thin");
+    assert.deepEqual(table.printGroup, [table.cells.find(c => c.text === "综合评价")!.row, dates[0].row]);
+    assert.equal(table.fitToHeight, variant === "tall" ? undefined : 1);
+    assert.equal(table.reviews.some(r => r.code === "signoff_print_review"), variant === "tall");
+  });
+}
+
 test("状态值不能代替人工确认，确认版本不符、原稿修改和错误网格引用均拒绝", async t => {
   const f = await fixture(t);
   const signal = new AbortController().signal;
@@ -229,6 +306,13 @@ test("状态值不能代替人工确认，确认版本不符、原稿修改和�
   await assert.rejects(f.svc.generate(id), /template_fragment_mismatch/);
 });
 
+function checkReopen(input: object, checkRanges = false) {
+  const check = new PythonRunner({ directory: join(import.meta.dirname, "../../fixtures/python"),
+    scripts: { verify: "template_reopen.py" } });
+  return check.run("verify", { ...input, checkRanges,
+    writer: join(process.cwd(), "apps/template-agent/python/template_xlsx.py") });
+}
+
 test("回读器识别文字、合并冲突，失败运行保留实际产物和终态报告", async t => {
   const f = await fixture(t);
   const originalRun = PythonRunner.prototype.run;
@@ -236,12 +320,10 @@ test("回读器识别文字、合并冲突，失败运行保留实际产物和�
     const response = await originalRun.call(this, ...args);
     if (args[0] !== "generate") return response;
     assert.deepEqual(response.data.errors, []);
-    const check = new PythonRunner({ directory: join(import.meta.dirname, "../../fixtures/python"),
-      scripts: { verify: "template_reopen.py" } });
-    const actual = await check.run("verify", { ...args[1],
-      writer: join(process.cwd(), "apps/template-agent/python/template_xlsx.py") });
+    const actual = await checkReopen(args[1]);
     assert.match(String(actual.data.overlap), /Overlapping cells/);
     assert.match(String(actual.data.errors), /Wrong value/);
+    assert.match(String(actual.data.errors), /Print area or paper/);
     return { ...response, data: { ...response.data, errors: actual.data.errors } };
   });
   const result = await f.svc.generate(id);

@@ -48,10 +48,10 @@ export interface TemplateCell {
   containsDate?: boolean;
   borders: Partial<Record<"left" | "top" | "right" | "bottom", "thin">>;
   style: { fontName: string; fontSize: number; bold: boolean; align: "left" | "center" | "right"; wrap: boolean;
-    color?: string; padLeft?: boolean };
+    color?: string; padLeft?: boolean; leadingSpaces?: number; vertical?: "top" | "center"; spacedDate?: boolean };
   sources: { physicalPage: number; boundingBox: number[]; text: string;
     fragmentId?: string; cellId?: string; lineIndex?: number; glyphIndex?: number; glyph?: string;
-    slotBoundingBox?: number[]; textLineIndices?: number[] }[];
+    slotBoundingBox?: number[]; textLineIndices?: number[]; lineRange?: [number, number] }[];
 }
 
 export interface TemplateTable {
@@ -64,11 +64,14 @@ export interface TemplateTable {
   physicalPages: number[];
   printedPages: { physicalPage: number; verified: string | null }[];
   fragments: (Candidate & { fragmentId: string; gridArtifactId: string; excelRows: number[];
+    alignedCellColumns?: Record<string, [number, number]>; expandedCellRows?: Record<string, number[]>;
     columnEdges: number[]; sourceX: number[]; sourceY: number[]; gridManifestSha256: string;
     gridSha256: string; evidenceSha256: string;
     scanArtifactId: string; scanManifestSha256: string; scanPageSha256: string })[];
   columnWidthsPt: number[];
   rowHeightsPt: number[];
+  printGroup?: [number, number];
+  fitToHeight?: 1;
   cells: TemplateCell[];
   merges: number[][];
   reviews: { code: string; detail: string; sources?: TemplateCell["sources"] }[];

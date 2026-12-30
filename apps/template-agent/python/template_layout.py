@@ -157,6 +157,79 @@ def row_entries(cells, indices, start, end):
     return entries
 
 
+def align_blank_seam(previous, following, axis):
+    """Return row-local bounds only for a complete blank continuation of a matching row."""
+    if len(previous) < 2 or len(previous) != len(following) or any(c["text"] for c in following):
+        return {}
+    for band in (previous, following):
+        if (any(c["rowSpan"] != 1 or not {"left", "right"} <= c["borders"].keys() for c in band)
+                or any(span(a)[3] != b["column"] for a, b in zip(band, band[1:]))):
+            return {}
+    if (previous[0]["column"] != following[0]["column"] or span(previous[-1])[3] != span(following[-1])[3]
+            or previous[0]["row"] + 1 != following[0]["row"]):
+        return {}
+    changes = {}
+    for a, b in zip(previous, following, strict=True):
+        l, r = span(a)[1::2]
+        u, v = span(b)[1::2]
+        tolerance = min(3.1, 0.08 * min(axis[r-1] - axis[l-1], axis[v-1] - axis[u-1]))
+        if max(abs(axis[l-1] - axis[u-1]), abs(axis[r-1] - axis[v-1])) > tolerance:
+            return {}
+        if (l, r) != (u, v):
+            changes[b["sources"][0]["cellId"]] = (l, r)
+    return changes
+
+
+def expand_signoff(base, evidence, divider, x, position, fidelity, height):
+    """Expand a full-width source row while preserving the outside border and source offsets."""
+    size, heading, blocks = evidence
+    row, left, _, right = span(base)
+    source, = base["sources"]
+    lines = source["text"].split("\n")
+    parts = []
+    head_y = min(g["boundingBox"][1] for g in heading)
+    sign_y = min(g["boundingBox"][1] for g in blocks[0][3])
+    date_y = min(g["boundingBox"][1] for g in blocks[2][3])
+    minimum = base["style"]["fontSize"] * 1.28 + 4
+    head_height = max(minimum, sign_y - head_y)
+    sign_height = max(minimum, date_y - sign_y)
+    heights = [head_height, sign_height, max(minimum, height - head_height - sign_height)]
+
+    def part(index, start, end, group, a, b, role):
+        ref = dict(source, textLineIndices=[index], lineRange=[start, end])
+        value = lines[index][start:end].strip()
+        borders = {s: v for s, v in base["borders"].items() if
+                   (s == "top" and index == 0 or s == "bottom" and index == 2 or
+                    s == "left" and a == left or s == "right" and b == right)}
+        cell = make_cell(row + index, a, 1, b - a, value, "fixed", role, [ref],
+                         borders=borders, editable=True, align="center" if role == "date" else "left")
+        fidelity.apply_style(cell, group, source["boundingBox"])
+        if role == "date":
+            cell["style"].update(vertical="top", spacedDate=True)
+        else:
+            inset = position(group[0]["boundingBox"][0]) - x[a - 1]
+            cell["style"]["leadingSpaces"] = min(4, max(0, round(inset / (size / 2))))
+            if index == 0:
+                cell["style"]["vertical"] = "top"
+        parts.append(cell)
+
+    part(0, 0, len(lines[0]), heading, left, right, "body")
+    for i, (a, b) in enumerate(((left, divider), (divider, right))):
+        part(*blocks[i], a, b, "signature")
+        date = blocks[i + 2]
+        group = date[3]
+        center = position((group[0]["boundingBox"][0] + group[-1]["boundingBox"][2]) / 2)
+        # Center the date under its signer, allowing a leading border-only spacer.
+        start = min((j for j in range(a, b) if x[b-1] - x[j-1] >= 6 * size),
+                    key=lambda j: abs((x[j-1] + x[b-1]) / 2 - center), default=a)
+        if start > a:
+            borders = {s: v for s, v in base["borders"].items() if s == "bottom" or s == "left" and a == left}
+            parts.append(make_cell(row + 2, a, 1, start - a, "", "structural_blank", "body", [],
+                                   borders=borders, editable=False))
+        part(*date, start, b, "date")
+    return parts, heights
+
+
 def reconstruct(payload, fidelity):
     fragments, refs, plan = payload["fragments"], payload["evidence"], payload["plan"]
     need(bool(fragments), "No authorized fragments")
@@ -250,6 +323,7 @@ def reconstruct(payload, fidelity):
 
     glyphs_by_fragment = []
     splits = {}
+    signoffs = {}
     for fragment in fragments:
         glyphs = {}
         for g in fragment["primitives"]["glyphs"]:
@@ -257,6 +331,23 @@ def reconstruct(payload, fidelity):
                 glyphs.setdefault(g["cellId"], []).append(g)
         glyphs_by_fragment.append(glyphs)
         for raw in fragment["grid"]["cells"]:
+            if len(DATE.findall(raw["text"])) == 2 and len(SIGNATURE.findall(raw["text"])) >= 2:
+                evidence = fidelity.paired_signoff(raw["text"], glyphs.get(raw["cellId"], []), SIGNATURE)
+                if (evidence and raw["rowSpan"] == 1 and raw["column"] == 0
+                        and raw["columnSpan"] == len(fragment["grid"]["X"]) - 1):
+                    size, _, blocks = evidence
+                    start = position(fragment, blocks[1][3][0]["boundingBox"][0])
+                    lower = position(fragment, max(blocks[i][3][-1]["boundingBox"][2] for i in (0, 2)))
+                    upper = position(fragment, blocks[3][3][0]["boundingBox"][0])
+                    divider = max((v for v in x if lower < v <= min(start, upper) and start - v <= 1.5 * size),
+                                  default=None)
+                    if divider is None:
+                        divider = reserve(min(start, upper) - size / 2)
+                    if lower < divider <= min(start, upper) and 0 < divider < width:
+                        signoffs[fragment["fragmentId"], raw["cellId"]] = (fragment, evidence, divider)
+                        continue
+                warn("signoff_layout_review", "双签署与日期的字形或分区不明确，保留原格，请核对左右位置。",
+                     [source_cell(fragment, raw)])
             if "验收项目" not in raw["text"]:
                 continue
             split = fidelity.split_header(raw["text"], glyphs.get(raw["cellId"], []))
@@ -323,6 +414,7 @@ def reconstruct(payload, fidelity):
         return cell
 
     form_rows = []
+    seam_adjustments = {}
     check_columns = []
     for i, fragment in enumerate(fragments):
         heading, codes, _ = furniture[i]
@@ -408,6 +500,25 @@ def reconstruct(payload, fidelity):
                 styled_sources.append(ref)
             cells.append(cell)
             outputs[key(ref)] = cell
+        if (i and not skip and not heading and not codes and not slots
+                and fragment["physicalPage"] == fragments[i-1]["physicalPage"] + 1
+                and not any(j["lower"]["fragmentId"] == fragment["fragmentId"] for j in plan.get("joins", []))):
+            previous = fragments[i - 1]
+
+            def band(f, row):
+                return sorted((outputs[f["fragmentId"], c["cellId"]] for c in f["grid"]["cells"]
+                               if c["row"] <= row < c["row"] + c["rowSpan"]), key=lambda c: c["column"])
+
+            before = band(previous, previous["grid"]["rowCount"] - 1)
+            after = band(fragment, 0)
+            changes = align_blank_seam(before, after, x)
+            if changes:
+                seam_adjustments[i] = changes
+                for cell_id, (start, end) in changes.items():
+                    outputs[fragment["fragmentId"], cell_id].update(column=start, columnSpan=end - start)
+            elif after and all(not c["text"] for c in after) and (
+                    [span(c)[1::2] for c in before] != [span(c)[1::2] for c in after]):
+                warn("blank_seam_review", "续页空白行与上页分区不完全匹配，保留原列边。", [c["sources"][0] for c in after])
         if missing_borders:
             warn("partial_border_evidence", "部分格边缺少完整水平或垂直线段，已记录对应原稿格。", missing_borders)
         if styled_sources:
@@ -499,6 +610,30 @@ def reconstruct(payload, fidelity):
     need(counts == Counter((f["fragmentId"], c["cellId"], i) for f in fragments for c in f["grid"]["cells"]
                            for i in range(len(c["text"].split("\n")))),
          "Source cell coverage mismatch")
+    expanded_rows = {}
+    print_group = None
+    for source_key in sorted(signoffs, key=lambda k: outputs[k]["row"]):
+        fragment, evidence, divider = signoffs[source_key]
+        base = outputs[source_key]
+        row = base["row"]
+        if base["role"] != "signature" or len(base["sources"]) != 1 or base not in cells:
+            warn("signoff_layout_review", "签署格涉及其他结构方案，保留方案结果。", base["sources"])
+            continue
+        parts, heights = expand_signoff(base, evidence, x.index(divider) + 1, x,
+                                        lambda v: position(fragment, v), fidelity, rows[row-1])
+        cells.remove(base)
+        for cell in cells:
+            if cell["row"] > row:
+                cell["row"] += 2
+        for mapping in form_rows:
+            for j, value in enumerate(mapping):
+                if value > row:
+                    mapping[j] += 2
+        cells.extend(parts)
+        rows[row-1:row] = heights
+        expanded_rows.setdefault(by_id[source_key[0]], {})[source_key[1]] = [row, row + 1, row + 2]
+        if any(c["row"] == row - 1 and "综合评价" in fidelity.compact(c["text"]) for c in cells):
+            print_group = [row - 1, row + 2]
     ordered = sorted(cells, key=lambda c: (c["row"], c["column"]))
     widths = [b - a for a, b in zip(x, x[1:])]
     readable_rows(ordered, widths, rows)
@@ -507,9 +642,18 @@ def reconstruct(payload, fidelity):
             warn("excel_row_height_limit", "单行文字超出 Excel 行高上限，请人工核对显示。", c["sources"])
     table = {**payload["table"], "fragments": [
         {**{k: v for k, v in f.items() if k not in {"grid", "primitives", "lines"}}, "excelRows": form_rows[i],
+         **({"alignedCellColumns": seam_adjustments[i]} if i in seam_adjustments else {}),
+         **({"expandedCellRows": expanded_rows[i]} if i in expanded_rows else {}),
          "columnEdges": [j + 1 for j in maps[i]], "sourceX": f["grid"]["X"], "sourceY": f["grid"]["Y"]}
         for i, f in enumerate(fragments)],
         "columnWidthsPt": widths, "rowHeightsPt": rows, "cells": ordered,
         "merges": [list(span(c)) for c in ordered if c["rowSpan"] > 1 or c["columnSpan"] > 1],
         "reviews": warnings}
+    if print_group:
+        table["printGroup"] = print_group
+        # A4 with the writer's vertical margins. Avoid shrinking long forms to one sheet.
+        if sum(rows) <= (842 - 72) * 1.2 and sum(widths) <= (595 - 108) * 1.2:
+            table["fitToHeight"] = 1
+        else:
+            warn("signoff_print_review", "表格较长，已在综合评价前设置分页，请核对末页打印效果。")
     return dict(schemaVersion=1, source=payload["source"], admission=payload["admission"], table=table, plan=plan)
